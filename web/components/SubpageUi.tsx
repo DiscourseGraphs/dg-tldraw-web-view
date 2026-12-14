@@ -18,6 +18,8 @@ import { addEmptySubpage, enterPage, lineage, makeSubpageFromSelection, renameSu
 import { exportBoard, importBoard } from "@/lib/boardFile";
 import { setSubpageGrammar } from "./SubpageShapeUtil";
 import { useGraph } from "./GraphProvider";
+import { NodeMenuItems } from "./NodeMenu";
+import { canvasNodeTypes } from "@/lib/nodeTypes";
 
 /**
  * Where you are in the nesting: a back button and the lineage, root first. Shown only below the
@@ -26,7 +28,7 @@ import { useGraph } from "./GraphProvider";
 export function SubpageBreadcrumb() {
   const editor = useEditor();
   const { index } = useGraph();
-  useEffect(() => setSubpageGrammar(index?.data.nodeTypes), [index]);
+  useEffect(() => setSubpageGrammar(canvasNodeTypes(index)), [index]);
   const chain = useValue("dg-breadcrumb", () => lineage(editor).map((p) => ({ id: p.id, name: p.name })), [editor]);
   if (chain.length <= 1) return null;
   const parent = chain[chain.length - 2];
@@ -94,7 +96,7 @@ export function SubpageBreadcrumb() {
   );
 }
 
-/** Right-click menu: tldraw's own items, plus the sub-canvas actions. */
+/** Right-click menu: tldraw's own items, plus the discourse-node and sub-canvas actions. */
 export function SubpageContextMenu(props: TLUiContextMenuProps) {
   const editor = useEditor();
   const toasts = useToasts();
@@ -109,6 +111,7 @@ export function SubpageContextMenu(props: TLUiContextMenuProps) {
   };
   return (
     <DefaultContextMenu {...props}>
+      <NodeMenuItems />
       <TldrawUiMenuGroup id="dg-subpages">
         {portal ? (
           <>

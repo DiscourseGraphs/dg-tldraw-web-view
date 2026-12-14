@@ -4,8 +4,9 @@
 > [oasisresearchlab/dg-tldraw-web-view](https://github.com/oasisresearchlab/dg-tldraw-web-view),
 > kept for trying ideas and for others to build on. It is not a supported product: features may
 > change or break without notice, and the sync server has no login, so anyone with a canvas link
-> can see and edit that canvas. Sub-canvases (below) exist only in this fork; the hosted links in
-> this README point at the upstream deployment, which does not have them.
+> can see and edit that canvas. Sub-canvases and nodes made on the canvas (below) exist only in
+> this fork; the hosted links in this README point at the upstream deployment, which does not have
+> them.
 
 A standalone web app that puts a **discourse graph on a real-time collaborative tldraw
 canvas**. It is the web analog of the canvas in the Roam
@@ -34,6 +35,7 @@ JSON-LD export  ──import──▶  web/public/graph.json (node store, read-o
 | `web/components/NodePane.tsx` | Node tab: the node's markdown, metadata, and linked nodes, with "on canvas" counts that jump to the cards. Long appraisal tables and Metadata start collapsed. |
 | `web/components/QualityPanel.tsx`, `web/lib/quality.ts` | Quality signals after the LIVES node page: rows from the node's tags, detail (rater quotes, page crops, verifier scores, tool checks) from `web/public/quality.json`. |
 | `web/components/SubpageShapeUtil.tsx`, `web/lib/subpages.ts` | Sub-canvases: the portal shape (a framed, live map of another page; click its title bar to go in), page lineage, and the actions that make them. |
+| `web/components/NodeMenu.tsx`, `web/components/DraftPane.tsx`, `web/lib/drafts.ts`, `web/lib/nodeTypes.ts` | Nodes made on the canvas: the right-click items (new node, convert to node, convert labelled cards), the Node tab for editing one, and the types you can make (the graph's own plus Hypothesis and Request). |
 | `web/components/SubpageUi.tsx`, `web/lib/boardFile.ts` | The breadcrumb bar on nested pages, the sub-canvas items in the right-click menu, and Import / Download board (.tldr) in the main menu. |
 | `shared/` | Shape props and migrations shared by client and server, plus the node store types. |
 | `sync-worker/` | tldraw sync backend for Cloudflare. See its README for setup. |
@@ -123,6 +125,34 @@ holds up to 100 pages. The Explore tab's "on canvas" counts are for the page you
 The `dg-subpage` shape is new to the sync worker's schema, so **deploy the worker before the web
 app**: the worker refuses a client whose schema it does not know.
 
+## Making nodes on the canvas
+
+Not every node has to come from the imported graph. You can make one on the canvas, or turn
+something already there into one. These **draft** nodes are stored in their cards, so they sync
+to everyone in the room like any other shape. Nothing is written back to the imported graph or to
+any other tool. A draft card has a dashed border and a "draft" chip; **Edit** opens it in the
+Node tab, where its title and type change for every copy of the card, on every page.
+
+- **New node:** type a title in the Explore search box and click a type under it, or right-click
+  empty canvas, **New node here**.
+- **Convert:** right-click a sticky, text box, labelled shape or image, **Convert to node** (for
+  an image, **Make node from image**: the image shows on the card). Text becomes the title.
+  Arrows attached to the old shape stay attached to the new card, and one undo puts it back.
+- **Labelled cards:** a card whose text starts with a type code and a separator (`EVD - …`,
+  `GAP: …`), or that a board script tagged with `meta.dgKind`, converts straight to that type
+  without the code. With nothing selected, **Convert labelled cards on this page** does them all
+  at once (one undo); with a selection, only the selected ones.
+
+You can make the graph's own types, plus **Hypothesis** (HYP) and **Request** (REQ, MIRA's unit
+of work someone can pick up) when the graph lacks them (`web/lib/nodeTypes.ts`). Two older labels
+convert to Requests: ISS (Issue, the old name) and GAP (a measurement nobody has made yet), which
+starts with the status **candidate**. A draft's status is free text, set in the Node tab and shown
+on the card. A draft's shape meta records when it was made, and for a conversion what it came from
+and which label it carried (`meta.dgDraft`), for a later export to credit.
+
+The shape gained `assetId` (for nodes made from images) and `status` (migration 3), so **deploy
+the sync worker before the web app** again.
+
 ## Status
 
 Milestone 1 (this repo): canvas route with live sync, discourse-node shape fed by an
@@ -142,6 +172,8 @@ evidence behind each rating, and quality filters in Explore. The shape gained `s
   tldraw arrows work today; typed relations with labels from the schema are next.
 - **Auth** for the sync worker. Any client that knows a room id can edit.
 - Import a JSON-LD node store from the hosted app (whole tldraw boards import already: see Sub-canvases).
+- **Export drafts** (as JSON-LD, with the arrows between them as relations) and show them in
+  Explore. Today drafts live only on the canvas and in a downloaded `.tldr`.
 - Presence names from a login instead of tldraw's random defaults.
 
 ## License

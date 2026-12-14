@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, type MouseEvent } from "react";
 import type { Editor } from "tldraw";
-import type { GraphNode } from "@dg/shared";
+import { isDraftNodeId, type GraphNode } from "@dg/shared";
 import { linkedNodes } from "@/lib/graph";
 import { COLLAPSED_SECTIONS, renderMarkdown } from "@/lib/markdown";
 import { addNodeShapeNextTo, showNodeOnCanvas } from "@/lib/canvas";
@@ -10,6 +10,7 @@ import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
 import { PlacedBadge, TypePill } from "./PanelBits";
 import { QualityPanel } from "./QualityPanel";
+import { DraftPane } from "./DraftPane";
 
 /** The Node tab: one node's text, links, and metadata. */
 export function NodePane({
@@ -47,6 +48,7 @@ export function NodePane({
         .
       </p>
     );
+  if (isDraftNodeId(openNodeId)) return <DraftPane key={openNodeId} editor={editor} index={index} nodeId={openNodeId} />;
   if (!node)
     return (
       <p className="text-sm text-[var(--dg-muted)]">

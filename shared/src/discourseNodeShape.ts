@@ -1,20 +1,30 @@
 import { T } from "@tldraw/validate";
 import {
+  assetIdValidator,
   createShapePropsMigrationIds,
   createShapePropsMigrationSequence,
   type RecordProps,
+  type TLAssetId,
   type TLBaseShape,
 } from "@tldraw/tlschema";
 
 /** Shape type id shared by the client (ShapeUtil) and the sync server (schema). */
 export const DISCOURSE_NODE_SHAPE = "discourse-node" as const;
 
+/**
+ * Nodes made on the canvas (new, or converted from a sticky, text, shape or image) are not in the
+ * imported node store. Their id has this prefix and everything about them lives in the shape, so
+ * they sync to everyone in the room like any other shape and need no backend.
+ */
+export const DRAFT_NODE_PREFIX = "draft:";
+export const isDraftNodeId = (nodeId: string) => nodeId.startsWith(DRAFT_NODE_PREFIX);
+
 export interface DiscourseNodeShapeProps {
   w: number;
   h: number;
-  /** Id of the node in the imported node store (web/public/graph.json). */
+  /** Id of the node in the imported node store (web/public/graph.json), or a `draft:` id. */
   nodeId: string;
-  /** Snapshot of the node title at placement time; refreshed from the store when present. */
+  /** Snapshot of the node title at placement time; refreshed from the store when present. A draft's title lives here. */
   title: string;
   /** Node type id (e.g. "CLM") and label, snapshotted so the shape renders without the store. */
   nodeType: string;
@@ -29,6 +39,16 @@ export interface DiscourseNodeShapeProps {
   figureIndex: number;
   /** EVD cards: the quality-signal grid is open. Shared, like showFigure. */
   showQuality: boolean;
+  /**
+   * An image shown on the card, as an ordinary tldraw asset (stored by the sync worker, or in the
+   * browser in local mode). Set when a node is made from an image on the canvas.
+   */
+  assetId: TLAssetId | null;
+  /**
+   * A draft's status (e.g. "candidate" for a Request not yet taken up); "" for none. Nodes from the
+   * store show the store's own status instead.
+   */
+  status: string;
 }
 
 export type DiscourseNodeShape = TLBaseShape<typeof DISCOURSE_NODE_SHAPE, DiscourseNodeShapeProps>;
@@ -53,11 +73,14 @@ export const discourseNodeShapeProps: RecordProps<DiscourseNodeShape> = {
   showFigure: T.boolean,
   figureIndex: T.number,
   showQuality: T.boolean,
+  assetId: assetIdValidator.nullable(),
+  status: T.string,
 };
 
 const versions = createShapePropsMigrationIds(DISCOURSE_NODE_SHAPE, {
   AddExpandAndFigure: 1,
   AddShowQuality: 2,
+  AddAssetIdAndStatus: 3,
 });
 
 export const discourseNodeShapeMigrations = createShapePropsMigrationSequence({
@@ -82,6 +105,17 @@ export const discourseNodeShapeMigrations = createShapePropsMigrationSequence({
       },
       down: (props) => {
         delete props.showQuality;
+      },
+    },
+    {
+      id: versions.AddAssetIdAndStatus,
+      up: (props) => {
+        props.assetId = null;
+        props.status = "";
+      },
+      down: (props) => {
+        delete props.assetId;
+        delete props.status;
       },
     },
   ],

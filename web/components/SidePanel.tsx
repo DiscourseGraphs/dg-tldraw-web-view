@@ -171,6 +171,7 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
 
 const HOW_TO = [
   "Drag Questions, Claims, Evidence and Caveats from the Explore tab onto the canvas, then move them around.",
+  "Make a new node: type a title in Explore and pick a type, or right-click the canvas and choose New node here. To turn a sticky, text box, labelled shape or image into a node, right-click it and choose Convert to node.",
   "Link nodes with the arrow tool in the bottom menu. The same menu has buttons for panning, drawing, erasing, text and sticky notes.",
   "Zoom in and out with your mouse or trackpad. Claim a corner of the canvas for your group’s work.",
   "To change colors, lines, borders and size, use the scribble-shaped square button at the far right of the menu.",
