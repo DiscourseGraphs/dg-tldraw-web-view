@@ -1,35 +1,66 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import type { GraphData } from "@dg/shared";
+import { emptyGraph, type GraphData } from "@dg/shared";
+import { useValue, type Editor } from "tldraw";
 import { indexGraph, type GraphIndex } from "@/lib/graph";
+import { DEFAULT_GRAPH_URL, loadGraph, loadedGraph, readRoomGraph, type RoomGraphRef } from "@/lib/roomGraph";
+
+/** Where the room's node list comes from: its own import, the app's default, or nowhere (empty). */
+export type GraphSource =
+  | { kind: "room"; ref: RoomGraphRef }
+  | { kind: "default"; url: string }
+  | { kind: "none" };
 
 interface GraphState {
   index: GraphIndex | null;
   error: string | null;
+  /** Null until the canvas has loaded the room, which says which list it uses. */
+  source: GraphSource | null;
 }
 
-const GraphContext = createContext<GraphState>({ index: null, error: null });
+const GraphContext = createContext<GraphState>({ index: null, error: null, source: null });
 
-export function GraphProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<GraphData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const EMPTY = indexGraph(emptyGraph());
+const indexes = new WeakMap<GraphData, GraphIndex>();
+function indexOf(data: GraphData): GraphIndex {
+  let index = indexes.get(data);
+  if (!index) indexes.set(data, (index = indexGraph(data)));
+  return index;
+}
 
+/** The node list for the room open in `editor`: its own if it imported one, else the default. */
+export function GraphProvider({ editor, children }: { editor: Editor | null; children: React.ReactNode }) {
+  const ref = useValue("room node list", () => (editor ? readRoomGraph(editor) : undefined), [editor]);
+  const source = useMemo<GraphSource | null>(() => {
+    if (ref === undefined) return null;
+    if (ref) return { kind: "room", ref };
+    return DEFAULT_GRAPH_URL ? { kind: "default", url: DEFAULT_GRAPH_URL } : { kind: "none" };
+  }, [ref]);
+  const url = source?.kind === "room" ? source.ref.url : source?.kind === "default" ? source.url : null;
+
+  // A list this page already has (loaded before, or just imported) is used at once, so switching
+  // lists doesn't flash "Loading"; anything else is fetched, and the re-render picks it up.
+  const [failed, setFailed] = useState<{ url: string; error: string } | null>(null);
+  const [, setLoadedUrl] = useState<string | null>(null);
   useEffect(() => {
+    if (!url || loadedGraph(url)) return;
     let cancelled = false;
-    fetch("/graph.json")
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`graph.json: ${r.status}`);
-        return (await r.json()) as GraphData;
-      })
-      .then((d) => !cancelled && setData(d))
-      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
+    loadGraph(url).then(
+      () => !cancelled && setLoadedUrl(url),
+      (e: unknown) => !cancelled && setFailed({ url, error: e instanceof Error ? e.message : String(e) }),
+    );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [url]);
 
-  const value = useMemo<GraphState>(() => ({ index: data ? indexGraph(data) : null, error }), [data, error]);
+  const data = url ? loadedGraph(url) : null;
+  const error = failed && failed.url === url ? failed.error : null;
+  const value = useMemo<GraphState>(
+    () => ({ index: source?.kind === "none" ? EMPTY : data ? indexOf(data) : null, error, source }),
+    [source, data, error],
+  );
   return <GraphContext.Provider value={value}>{children}</GraphContext.Provider>;
 }
 
