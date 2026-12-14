@@ -15,6 +15,7 @@
     "worker:deploy": "npm run deploy -w sync-worker",
     "export:lives": "node tools/export-lives.mjs",
     "export:quality": "node tools/export-quality.mjs",
-    "import": "node tools/import-jsonld.mjs"
+    "import": "node tools/import-jsonld.mjs",
+    "convert:tldraw": "node tools/tldraw-desktop-to-tldr.mjs"
   }
 }

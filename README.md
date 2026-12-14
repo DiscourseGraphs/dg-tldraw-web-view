@@ -1,5 +1,12 @@
 # dg-tldraw-web-view
 
+> **Experimental research prototype.** This is the Discourse Graphs team's fork of
+> [oasisresearchlab/dg-tldraw-web-view](https://github.com/oasisresearchlab/dg-tldraw-web-view),
+> kept for trying ideas and for others to build on. It is not a supported product: features may
+> change or break without notice, and the sync server has no login, so anyone with a canvas link
+> can see and edit that canvas. Sub-canvases (below) exist only in this fork; the hosted links in
+> this README point at the upstream deployment, which does not have them.
+
 A standalone web app that puts a **discourse graph on a real-time collaborative tldraw
 canvas**. It is the web analog of the canvas in the Roam
 [Discourse Graph plugin](https://github.com/DiscourseGraphs/discourse-graph/tree/main/apps/roam/src/components/canvas),
@@ -26,11 +33,14 @@ JSON-LD export  ──import──▶  web/public/graph.json (node store, read-o
 | `web/components/ExplorePane.tsx` | Explore tab: search (press `/`), filter by type, task (`task/*` tags), on/not on canvas, and quality (EVDs and sources); drag rows onto the canvas or press `+`. |
 | `web/components/NodePane.tsx` | Node tab: the node's markdown, metadata, and linked nodes, with "on canvas" counts that jump to the cards. Long appraisal tables and Metadata start collapsed. |
 | `web/components/QualityPanel.tsx`, `web/lib/quality.ts` | Quality signals after the LIVES node page: rows from the node's tags, detail (rater quotes, page crops, verifier scores, tool checks) from `web/public/quality.json`. |
+| `web/components/SubpageShapeUtil.tsx`, `web/lib/subpages.ts` | Sub-canvases: the portal shape (a framed, live map of another page; click its title bar to go in), page lineage, and the actions that make them. |
+| `web/components/SubpageUi.tsx`, `web/lib/boardFile.ts` | The breadcrumb bar on nested pages, the sub-canvas items in the right-click menu, and Import / Download board (.tldr) in the main menu. |
 | `shared/` | Shape props and migrations shared by client and server, plus the node store types. |
 | `sync-worker/` | tldraw sync backend for Cloudflare. See its README for setup. |
 | `schema/` | The JSON-LD import format and context. |
 | `tools/export-lives.mjs` | Exports the Living Evidence Synthesis vault build to JSON-LD. |
 | `tools/import-jsonld.mjs` | Builds the node store from one or more JSON-LD files. |
+| `tools/tldraw-desktop-to-tldr.mjs` | Converts a tldraw desktop board (`.tldraw`) into a `.tldr` file for Import board. `npm run convert:tldraw -- board.tldraw` |
 | `tools/export-quality.mjs` | Copies the LIVES quality-signal detail into `web/public/quality.json` (loaded on demand). |
 | `data/lives.jsonld` | Sample export: the LIVES graph (913 nodes, 2759 relations, 9 tasks). |
 
@@ -85,6 +95,34 @@ plain name avoids a Vercel dashboard warning about public prefixes).
 4. Redeploy the web app. Existing canvases keep working: shapes reference nodes by id and
    refresh title and color from the new store.
 
+## Sub-canvases (multiscale boards)
+
+A canvas can hold **sub-canvases**: a portal shape on one page opens another page of the same
+room, and that page can hold portals of its own, to any depth. A portal looks like a framed card
+whose body is a live, scaled map of the page it opens (shapes in place, discourse types in their
+colors, images, titles where they fit). Everyone in the room sees the same nesting.
+
+- **Go in:** click a portal's title bar, or double-click it. A bar at the top shows where you are
+  (`Root ▸ Cell ▸ Early endosome`), with a Back button; every segment is a link.
+- **Make one:** select shapes, right-click, **Make sub-canvas from selection**. They move to a new
+  page and a portal takes their place; arrows from outside re-attach to the portal. Or right-click
+  empty canvas, **Add sub-canvas here**. Right-click a portal to rename it.
+- **Link to one:** the URL follows the page and viewport (`?d=…`), so a copied link opens straight
+  into a sub-canvas.
+- **Bring a board in:** main menu, **Import board (.tldr)…**, into an empty canvas. Images in the
+  file upload to the room's storage. A board made in tldraw desktop with the nested-pages
+  prototype converts first: `npm run convert:tldraw -- board.tldraw` writes `board.tldr`.
+  **Download board (.tldr)** saves the whole room, every page.
+
+The data model is the one the nested-pages prototype for tldraw desktop uses: pages
+stay flat siblings (the page menu still lists them all); a child page records its parent in
+`page.meta.dgNested.parentPageId`; the portal is a `dg-subpage` shape whose `targetPageId` points
+at the child. Deleting a portal leaves its page in place (reachable from the page menu). A canvas
+holds up to 100 pages. The Explore tab's "on canvas" counts are for the page you are on.
+
+The `dg-subpage` shape is new to the sync worker's schema, so **deploy the worker before the web
+app**: the worker refuses a client whose schema it does not know.
+
 ## Status
 
 Milestone 1 (this repo): canvas route with live sync, discourse-node shape fed by an
@@ -103,7 +141,7 @@ evidence behind each rating, and quality filters in Explore. The shape gained `s
 - **Relation arrows** as a typed binding (the plugin's `DiscourseRelationShape`). Plain
   tldraw arrows work today; typed relations with labels from the schema are next.
 - **Auth** for the sync worker. Any client that knows a room id can edit.
-- Import from the hosted app (upload a JSON-LD file) rather than at build time.
+- Import a JSON-LD node store from the hosted app (whole tldraw boards import already: see Sub-canvases).
 - Presence names from a login instead of tldraw's random defaults.
 
 ## License
