@@ -1,7 +1,9 @@
 # Cloudflare Worker that hosts tldraw sync rooms for the discourse graph web view.
 # Based on tldraw's sync-cloudflare template (MIT). One Durable Object per canvas room;
 # room state lives in the DO's SQLite storage, uploaded assets go to R2.
-name = "dg-tldraw-sync"
+# Named apart from upstream's "dg-tldraw-sync" (and its buckets) so that a deploy from this fork
+# can never replace upstream's worker, even from an account that can reach both.
+name = "dg-canvas-prototype-sync"
 main = "worker/worker.ts"
 compatibility_date = "2025-05-08"
 compatibility_flags = ["nodejs_compat"]
@@ -13,7 +15,7 @@ enabled = true
 
 [vars]
 # Comma-separated list of browser origins allowed to connect. Add your deployed web app.
-ALLOWED_ORIGINS = "http://localhost:3000,https://dg-tldraw-web-view.vercel.app"
+ALLOWED_ORIGINS = "http://localhost:3000,https://dg-canvas-prototype.vercel.app"
 
 [durable_objects]
 bindings = [{ name = "TLDRAW_DURABLE_OBJECT", class_name = "TldrawDurableObject" }]
@@ -24,5 +26,5 @@ new_sqlite_classes = ["TldrawDurableObject"]
 
 [[r2_buckets]]
 binding = "TLDRAW_BUCKET"
-bucket_name = "dg-tldraw-assets"
-preview_bucket_name = "dg-tldraw-assets-preview"
+bucket_name = "dg-canvas-prototype-assets"
+preview_bucket_name = "dg-canvas-prototype-assets-preview"
