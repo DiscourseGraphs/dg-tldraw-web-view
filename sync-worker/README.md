@@ -1,4 +1,4 @@
-# dg-tldraw-sync (Cloudflare Worker)
+# dg-canvas-prototype-sync (Cloudflare Worker)
 
 Hosts the real-time rooms for the canvas. Adapted from tldraw's `sync-cloudflare`
 template (MIT): one Durable Object per room, room state in DO SQLite storage, image
@@ -10,12 +10,12 @@ uploads in R2. The only project-specific parts are `worker/schema.ts` (registers
 1. Create a Cloudflare account and install Wrangler (already a dev dependency here):
    `npx wrangler login`
 2. Create the R2 buckets named in `wrangler.toml`:
-   `npx wrangler r2 bucket create dg-tldraw-assets` and
-   `npx wrangler r2 bucket create dg-tldraw-assets-preview`
+   `npx wrangler r2 bucket create dg-canvas-prototype-assets` and
+   `npx wrangler r2 bucket create dg-canvas-prototype-assets-preview`
    (R2 needs to be enabled once in the dashboard; the free tier is enough.)
 3. Edit `ALLOWED_ORIGINS` in `wrangler.toml` to include the deployed web app origin.
 4. Deploy: `npm run worker:deploy` from the repo root. Wrangler prints the worker URL,
-   e.g. `https://dg-tldraw-sync.<account>.workers.dev`.
+   e.g. `https://dg-canvas-prototype-sync.<account>.workers.dev`.
 5. Put that URL in the web app's `.env.local` as `NEXT_PUBLIC_SYNC_URL`.
 
 Durable Objects with SQLite storage run on the Workers free plan, which is enough for trying
@@ -51,7 +51,7 @@ saving mid-session.
 
 **Workers Paid: $5 a month.** It includes 1 million Durable Object requests, 50 million rows
 written, and 400,000 GB-s of duration per month. Overage is $0.15 per million requests, $1.00
-per million rows, and $12.50 per million GB-s. The hosted deployment
+per million rows, and $12.50 per million GB-s. Upstream's hosted deployment
 (`dg-tldraw-sync.dg-sync-worker.workers.dev`) moved to Workers Paid on 2026-12-06.
 
 One session of 30 people for 90 minutes, each sending half the time, with 5 people dragging at
