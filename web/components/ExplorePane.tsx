@@ -2,9 +2,11 @@
 
 import { forwardRef, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Editor } from "tldraw";
-import type { GraphNode } from "@dg/shared";
+import type { GraphNode, GraphNodeType } from "@dg/shared";
 import { searchNodes } from "@/lib/graph";
 import { addNodeShape, addNodeShapes } from "@/lib/canvas";
+import { createDraftNode } from "@/lib/drafts";
+import { canvasNodeTypes } from "@/lib/nodeTypes";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
 import { PlacedBadge, TypePill } from "./PanelBits";
@@ -90,6 +92,14 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
   };
 
   const drag = useRowDrag(editor, (n, at) => index && editor && addNodeShape(editor, index, n, { at }));
+  const newTypes = useMemo(() => canvasNodeTypes(index), [index]);
+  // A node the graph doesn't have yet: made on the canvas, titled with whatever is in the search box.
+  const newNode = (t: GraphNodeType) => {
+    if (!editor) return;
+    const { nodeId } = createDraftNode(editor, t, { title: query });
+    setQuery("");
+    openNode(nodeId);
+  };
 
   if (!index) return <p className="text-sm text-[var(--dg-muted)]">{error ? `Graph failed to load: ${error}` : "Loading graph…"}</p>;
 
@@ -180,6 +190,25 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
               Clear filters
             </button>
           )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 text-[11px]">
+          <span className="mr-0.5 min-w-0 truncate text-[var(--dg-muted)]" title={query.trim() || undefined}>
+            {query.trim() ? <>New “{query.trim().length > 32 ? `${query.trim().slice(0, 32)}…` : query.trim()}” as</> : "New node:"}
+          </span>
+          {newTypes.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => newNode(t)}
+              disabled={!editor}
+              className="rounded-full border border-dashed px-2 py-px font-medium hover:bg-white"
+              style={{ borderColor: t.color, color: t.color }}
+              title={`Make a new ${t.label} on the canvas${query.trim() ? `, titled with your search` : ""}. It is stored in this canvas only.`}
+            >
+              + {t.label}
+            </button>
+          ))}
         </div>
       </div>
 

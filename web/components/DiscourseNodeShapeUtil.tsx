@@ -1,11 +1,20 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BaseBoxShapeUtil, HTMLContainer, resizeBox, stopEventPropagation, useEditor, type TLResizeInfo } from "tldraw";
+import {
+  BaseBoxShapeUtil,
+  HTMLContainer,
+  resizeBox,
+  stopEventPropagation,
+  useEditor,
+  useImageOrVideoAsset,
+  type TLResizeInfo,
+} from "tldraw";
 import {
   DEFAULT_NODE_SHAPE_SIZE,
   DISCOURSE_NODE_SHAPE,
   defaultNodeShapeSize,
+  isDraftNodeId,
   type GroundingImage,
   discourseNodeShapeMigrations,
   discourseNodeShapeProps,
@@ -34,6 +43,8 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
       showFigure: false,
       figureIndex: 0,
       showQuality: false,
+      assetId: null,
+      status: "",
     };
   }
 
@@ -84,17 +95,23 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const editor = useEditor();
   const { index } = useGraph();
   const { openNode, openNodeId } = useCanvasUi();
-  const { w, h, nodeId, expanded, showFigure, figureIndex, showQuality } = shape.props;
+  const { w, h, nodeId, expanded, showFigure, figureIndex, showQuality, assetId } = shape.props;
+  // A draft was made on this canvas: its title and type live in the shape, not the node store.
+  const draft = isDraftNodeId(nodeId);
 
   // Prefer live data from the node store; fall back to the snapshot in the shape.
-  const node = index?.nodesById.get(nodeId);
+  const node = draft ? undefined : index?.nodesById.get(nodeId);
   const type = node ? index?.typesById.get(node.type) : undefined;
   const text = node?.label ?? shape.props.title;
   const typeLabel = type?.label ?? shape.props.typeLabel;
+  const status = draft ? shape.props.status : "";
   const color = type?.color ?? shape.props.color;
-  const missing = Boolean(index && nodeId && !node);
+  const missing = Boolean(index && nodeId && !node && !draft);
   const isOpen = openNodeId === nodeId;
-  const isEvd = (node?.type ?? shape.props.nodeType) === "EVD";
+  // The source strip and snapshot belong to imported evidence; a draft has neither yet.
+  const isEvd = !draft && (node?.type ?? shape.props.nodeType) === "EVD";
+  const picture = useImageOrVideoAsset({ shapeId: shape.id, assetId, width: w });
+  const pictureAspect = picture.asset?.props.w && picture.asset.props.h ? picture.asset.props.h / picture.asset.props.w : 0.62;
   const source = useMemo(() => (index && isEvd ? sourceOf(index, nodeId) : undefined), [index, isEvd, nodeId]);
   const citekey = (node?.extras.citekey ?? source?.extras.citekey) as string | undefined;
   const figures = useMemo(
@@ -137,7 +154,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
     ro.observe(el);
     if (bodyRef.current) ro.observe(bodyRef.current);
     return () => ro.disconnect();
-  }, [autoHeight, editor, shape.id, text, w, figure?.url, showQuality]);
+  }, [autoHeight, editor, shape.id, text, w, figure?.url, showQuality, picture.url]);
 
   const update = (props: Partial<DiscourseNodeShape["props"]>) => {
     fitHere.current = true;
@@ -166,7 +183,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         height: h,
         pointerEvents: "all",
         background: "#fff",
-        border: `2px solid ${color}`,
+        border: `2px ${draft ? "dashed" : "solid"} ${color}`,
         boxShadow: isOpen ? `0 0 0 3px ${color}33` : "0 1px 2px rgba(0,0,0,0.06)",
         borderRadius: 10,
         overflow: "hidden",
@@ -195,9 +212,19 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         >
           <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {typeLabel}
+            {status && <span style={{ marginLeft: 6, opacity: 0.85, textTransform: "none", letterSpacing: 0 }}>· {status}</span>}
             {missing && <span style={{ marginLeft: 6, opacity: 0.8 }}>· not in store</span>}
           </span>
-          <span style={{ opacity: 0.8, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>{nodeId}</span>
+          {draft ? (
+            <span
+              title="Made on this canvas: not in the imported graph"
+              style={{ opacity: 0.95, fontWeight: 600, textTransform: "none", letterSpacing: 0, border: "1px solid rgba(255,255,255,0.6)", borderRadius: 4, padding: "0 5px" }}
+            >
+              draft
+            </span>
+          ) : (
+            <span style={{ opacity: 0.8, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>{nodeId}</span>
+          )}
           <button
             type="button"
             {...stop}
@@ -205,7 +232,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               e.stopPropagation();
               if (nodeId) openNode(nodeId);
             }}
-            title="Open in the side panel"
+            title={draft ? "Edit in the side panel" : "Open in the side panel"}
             style={{
               border: "1px solid rgba(255,255,255,0.6)",
               background: "rgba(255,255,255,0.15)",
@@ -218,15 +245,42 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               letterSpacing: 0,
             }}
           >
-            Open
+            {draft ? "Edit" : "Open"}
           </button>
         </div>
+
+        {assetId && !compact && (
+          <div
+            style={{
+              ...(autoHeight ? { height: Math.round((w - 4) * pictureAspect) } : { flex: "1 1 0", minHeight: 40 }),
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "#f6f5f1",
+              borderBottom: "1px solid #e5e1d8",
+              overflow: "hidden",
+            }}
+          >
+            {picture.url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a canvas asset, sized by the card
+              <img
+                src={picture.url}
+                alt={text}
+                draggable={false}
+                style={{ display: "block", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", pointerEvents: "none" }}
+              />
+            ) : (
+              <span style={{ fontSize: 11, color: "#6b7280" }}>Loading image…</span>
+            )}
+          </div>
+        )}
 
         {!compact && (
           <div
             ref={bodyRef}
             style={{
-              flex: autoHeight ? "none" : "1 1 0",
+              flex: autoHeight ? "none" : assetId ? "0 0 auto" : "1 1 0",
+              ...(assetId && !autoHeight ? { maxHeight: `calc(${fontSize * 1.35 * 3}px + 14px)` } : {}),
               minHeight: 0,
               overflow: "hidden",
               padding: "8px 10px 6px",
@@ -238,7 +292,9 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
                 : {}),
             }}
           >
-            {text}
+            {text || (
+              <span style={{ color: "#6b7280", fontStyle: "italic" }}>{draft ? "Untitled. Click Edit to name it." : ""}</span>
+            )}
           </div>
         )}
 

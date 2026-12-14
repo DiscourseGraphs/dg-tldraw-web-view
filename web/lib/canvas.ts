@@ -68,6 +68,8 @@ export function addNodeShape(
       showFigure: false,
       figureIndex: 0,
       showQuality: false,
+      assetId: null,
+      status: "",
     },
   });
   if (opts.select !== false) editor.select(id);

@@ -25,6 +25,7 @@ import {
   type SubpageShape,
 } from "@dg/shared";
 import { enterPage } from "@/lib/subpages";
+import { TYPE_ALIASES } from "@/lib/nodeTypes";
 
 /**
  * A portal into another page of the room. Its body is a scaled map of that page: every shape in its
@@ -81,6 +82,7 @@ const BUILT_IN_TYPES: Record<string, string> = {
   EVD: "#DB134A",
   RES: "#E8590C",
   SRC: "#3B82F6",
+  REQ: "#0f766e",
   ISS: "#868E96",
 };
 
@@ -95,6 +97,11 @@ function grammar(): Map<string, string> {
   for (const t of liveTypes.get()) {
     out.set(t.id.toUpperCase(), t.color);
     if (t.prefix) out.set(t.prefix.toUpperCase(), t.color);
+  }
+  // Older labels (ISS, GAP) take the color of the type they convert to.
+  for (const [alias, target] of Object.entries(TYPE_ALIASES)) {
+    const color = out.get(target.type);
+    if (color) out.set(alias, color);
   }
   return out;
 }
