@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -8,7 +8,10 @@ import {
   stopEventPropagation,
   useEditor,
   useImageOrVideoAsset,
+  useIsEditing,
+  type Editor,
   type TLResizeInfo,
+  type TLShapeId,
 } from "tldraw";
 import {
   DEFAULT_NODE_SHAPE_SIZE,
@@ -25,6 +28,7 @@ import { Lightbox } from "./Lightbox";
 import { sourceOf } from "@/lib/graph";
 import { useGraph } from "./GraphProvider";
 import { openNodeFromShapeUtil, useCanvasUi } from "./CanvasUiContext";
+import { updateDraft } from "@/lib/drafts";
 
 export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape> {
   static override type = DISCOURSE_NODE_SHAPE;
@@ -48,8 +52,9 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
     };
   }
 
-  override canEdit() {
-    return false;
+  /** A draft's title is edited on the card. An imported node's text belongs to its graph. */
+  override canEdit(shape: DiscourseNodeShape) {
+    return isDraftNodeId(shape.props.nodeId);
   }
   override canResize() {
     return true;
@@ -62,6 +67,11 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
   }
   override onDoubleClick(shape: DiscourseNodeShape) {
     if (shape.props.nodeId) openNodeFromShapeUtil(shape.props.nodeId);
+    // A draft goes on to edit its title on the card. Anything else stops here: returning nothing
+    // lets tldraw treat a double-click on a shape it can't edit as one on empty canvas, which drops
+    // a new text box on top of the card.
+    if (isDraftNodeId(shape.props.nodeId)) return;
+    return { id: shape.id, type: shape.type };
   }
 
   component(shape: DiscourseNodeShape) {
@@ -73,6 +83,86 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
     path.roundRect(0, 0, shape.props.w, shape.props.h, 10);
     return path;
   }
+}
+
+/** Put a draft card into tldraw's editing state, as a double-click or Enter would. */
+function startEditing(editor: Editor, id: TLShapeId) {
+  const shape = editor.getShape(id);
+  if (!shape || !editor.canEditShape(shape)) return;
+  editor.markHistoryStoppingPoint("editing shape");
+  editor.select(id);
+  editor.setEditingShape(id);
+  editor.setCurrentTool("select.editing_shape", { target: "shape", shape });
+}
+
+/**
+ * The title of a draft, edited in place on its card. Enter or a click elsewhere saves it (on every
+ * card of the node, as one undo step); Escape puts it back; Shift+Enter is a line break.
+ */
+function DraftTitleInput({ editor, nodeId, initial }: { editor: Editor; nodeId: string; initial: string }) {
+  const [value, setValue] = useState(initial);
+  const latest = useRef(initial);
+  const start = useRef(initial);
+  const cancelled = useRef(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+    // A native listener on the field itself: tldraw handles Escape on its container, which a React
+    // handler would only see after tldraw had already ended the edit (and so saved it).
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation(); // and keep typing away from canvas shortcuts
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        editor.complete();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancelled.current = true;
+        editor.cancel();
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, [editor]);
+  // Save when editing ends, however it ends: tldraw unmounts this when the card stops being edited.
+  useEffect(
+    () => () => {
+      if (cancelled.current) return;
+      const next = latest.current.replace(/\s+/g, " ").trim();
+      if (next !== start.current) updateDraft(editor, nodeId, { title: next });
+    },
+    [editor, nodeId],
+  );
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      placeholder="Name this node…"
+      aria-label="Node title"
+      onChange={(e) => {
+        setValue(e.target.value);
+        latest.current = e.target.value;
+      }}
+      onPointerDown={stopEventPropagation}
+      style={{
+        display: "block",
+        width: "100%",
+        height: "100%",
+        minHeight: "2.7em",
+        resize: "none",
+        border: "none",
+        outline: "none",
+        padding: 0,
+        margin: 0,
+        background: "transparent",
+        font: "inherit",
+        color: "inherit",
+        lineHeight: "inherit",
+      }}
+    />
+  );
 }
 
 /** Tables and figures first, then quote crops: the figure toggle cycles through them in this order. */
@@ -108,6 +198,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const color = type?.color ?? shape.props.color;
   const missing = Boolean(index && nodeId && !node && !draft);
   const isOpen = openNodeId === nodeId;
+  const editing = useIsEditing(shape.id) && draft;
   // The source strip and snapshot belong to imported evidence; a draft has neither yet.
   const isEvd = !draft && (node?.type ?? shape.props.nodeType) === "EVD";
   const picture = useImageOrVideoAsset({ shapeId: shape.id, assetId, width: w });
@@ -230,9 +321,10 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             {...stop}
             onClick={(e) => {
               e.stopPropagation();
+              if (draft) startEditing(editor, shape.id);
               if (nodeId) openNode(nodeId);
             }}
-            title={draft ? "Edit in the side panel" : "Open in the side panel"}
+            title={draft ? "Edit the title here, and the type and status in the side panel" : "Open in the side panel"}
             style={{
               border: "1px solid rgba(255,255,255,0.6)",
               background: "rgba(255,255,255,0.15)",
@@ -275,7 +367,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
           </div>
         )}
 
-        {!compact && (
+        {(!compact || editing) && (
           <div
             ref={bodyRef}
             style={{
@@ -292,8 +384,10 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
                 : {}),
             }}
           >
-            {text || (
-              <span style={{ color: "#6b7280", fontStyle: "italic" }}>{draft ? "Untitled. Click Edit to name it." : ""}</span>
+            {editing ? (
+              <DraftTitleInput editor={editor} nodeId={nodeId} initial={shape.props.title} />
+            ) : (
+              text || <span style={{ color: "#6b7280", fontStyle: "italic" }}>{draft ? "Untitled. Double-click to name it." : ""}</span>
             )}
           </div>
         )}
