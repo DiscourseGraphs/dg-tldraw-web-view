@@ -51,6 +51,9 @@ export class SubpageShapeUtil extends BaseBoxShapeUtil<SubpageShape> {
   }
   override onDoubleClick(shape: SubpageShape) {
     enterPage(this.editor, shape.props.targetPageId as TLPageId);
+    // Returning a (no-op) change ends the double-click here. Returning nothing lets tldraw treat it
+    // as a double-click on empty canvas, which drops a text box on the page just opened.
+    return { id: shape.id, type: shape.type };
   }
   override getText(shape: SubpageShape) {
     return portalTitle(this.editor, shape);

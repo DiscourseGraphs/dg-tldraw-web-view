@@ -46,7 +46,8 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
   }, [savedStatus]);
   // A new, untitled node asks for its title straight away.
   useEffect(() => {
-    if (!savedTitle) titleRef.current?.focus();
+    // Not while the card itself is being edited: that has the focus.
+    if (!savedTitle && !editor?.getEditingShapeId()) titleRef.current?.focus();
   }, [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!editor || !first)

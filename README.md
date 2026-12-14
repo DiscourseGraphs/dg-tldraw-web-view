@@ -155,8 +155,10 @@ app**: the worker refuses a client whose schema it does not know.
 Not every node has to come from the imported graph. You can make one on the canvas, or turn
 something already there into one. These **draft** nodes are stored in their cards, so they sync
 to everyone in the room like any other shape. Nothing is written back to the imported graph or to
-any other tool. A draft card has a dashed border and a "draft" chip; **Edit** opens it in the
-Node tab, where its title and type change for every copy of the card, on every page.
+any other tool. A draft card has a dashed border and a "draft" chip. To rename one, double-click
+it, press Enter with it selected, or click **Edit**, and type on the card (Enter saves, Escape puts
+it back). Its type and status are in the Node tab, which Edit also opens. A change applies to
+every copy of the card, on every page.
 
 - **New node:** type a title in the Explore search box and click a type under it, or right-click
   empty canvas, **New node here**.
