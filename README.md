@@ -163,19 +163,30 @@ every copy of the card, on every page.
 - **New node:** type a title in the Explore search box and click a type under it, or right-click
   empty canvas, **New node here**.
 - **Convert:** right-click a sticky, text box, labelled shape or image, **Convert to node** (for
-  an image, **Make node from image**: the image shows on the card). Text becomes the title.
-  Arrows attached to the old shape stay attached to the new card, and one undo puts it back.
+  an image, **Make node from image**: the image shows on the card). The text's first paragraph
+  becomes the title; the rest (an evidence card's figure, reading and source lines, say) stays
+  with the draft and shows under **Rest of the card** in the Node tab. Arrows attached to the old
+  shape stay attached to the new card, and one undo puts it back.
 - **Labelled cards:** a card whose text starts with a type code and a separator (`EVD - …`,
-  `GAP: …`), or that a board script tagged with `meta.dgKind`, converts straight to that type
-  without the code. With nothing selected, **Convert labelled cards on this page** does them all
-  at once (one undo); with a selection, only the selected ones.
+  `GAP: …`, also after a checkbox: `☐ CLM - …`), or that a board script tagged with
+  `meta.dgKind`, converts straight to that type without the code. With nothing selected,
+  **Convert labelled cards on this page** does them all at once (one undo); with a selection,
+  only the selected ones.
+- **Cards for nodes already in the list:** a card whose `meta.dgId` names a node in the room's
+  node list (its short id, e.g. `REQ-12`, or its IRI) converts to a card of that node, the one
+  Explore's **+** places, not to a draft: right-click, **Convert to REQ-12 from the node list**.
+  Converting labelled cards in bulk does the same for each card that has a match, whatever its
+  label says, and reports how many matched. A card with no match becomes a draft as before; to
+  make a draft of one that has a match, use **Convert to a new draft**.
 
 You can make the graph's own types, plus **Hypothesis** (HYP) and **Request** (REQ, MIRA's unit
 of work someone can pick up) when the graph lacks them (`web/lib/nodeTypes.ts`). Two older labels
 convert to Requests: ISS (Issue, the old name) and GAP (a measurement nobody has made yet), which
 starts with the status **candidate**. A draft's status is free text, set in the Node tab and shown
-on the card. A draft's shape meta records when it was made, and for a conversion what it came from
-and which label it carried (`meta.dgDraft`), for a later export to credit.
+on the card. A draft's shape meta records when it was made, and for a conversion what it came from, which
+label and checkbox it carried, and the rest of its text (`meta.dgDraft`), for a later export to
+credit. A card converted to a list node's card keeps the old shape's meta too (its `dgId`
+included) and records the conversion and the card's own text in `meta.dgLinked`.
 
 The shape gained `assetId` (for nodes made from images) and `status` (migration 3), so **deploy
 the sync worker before the web app** again.
