@@ -1,5 +1,12 @@
 # dg-tldraw-web-view
 
+> **Experimental research prototype.** This is the Discourse Graphs team's fork of
+> [oasisresearchlab/dg-tldraw-web-view](https://github.com/oasisresearchlab/dg-tldraw-web-view),
+> kept for trying ideas and for others to build on. It is not a supported product: features may
+> change or break without notice, and the sync server has no login, so anyone with a canvas link
+> can see and edit that canvas. Sub-canvases (below) exist only in this fork; the hosted links in
+> this README point at the upstream deployment, which does not have them.
+
 A standalone web app that puts a **discourse graph on a real-time collaborative tldraw
 canvas**. It is the web analog of the canvas in the Roam
 [Discourse Graph plugin](https://github.com/DiscourseGraphs/discourse-graph/tree/main/apps/roam/src/components/canvas),
