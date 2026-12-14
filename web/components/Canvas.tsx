@@ -1,17 +1,43 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Tldraw, defaultBindingUtils, defaultShapeUtils, type Editor as TldrawEditor, type TLStoreWithStatus } from "tldraw";
+import {
+  Tldraw,
+  defaultBindingUtils,
+  defaultShapeUtils,
+  type Editor as TldrawEditor,
+  type TLComponents,
+  type TLUiOverrides,
+  type TLStoreWithStatus,
+} from "tldraw";
 import { useSync } from "@tldraw/sync";
 import "tldraw/tldraw.css";
 import { DiscourseNodeShapeUtil } from "./DiscourseNodeShapeUtil";
+import { SubpageShapeUtil } from "./SubpageShapeUtil";
+import { BoardMainMenu, SubpageBreadcrumb, SubpageContextMenu } from "./SubpageUi";
 import { SidePanel } from "./SidePanel";
 import { GraphProvider } from "./GraphProvider";
 import { CanvasUiProvider } from "./CanvasUiContext";
 import { makeAssetStore } from "@/lib/assets";
 import { rememberRoom } from "@/lib/rooms";
 
-const customShapeUtils = [DiscourseNodeShapeUtil];
+const customShapeUtils = [DiscourseNodeShapeUtil, SubpageShapeUtil];
+
+/** Sub-canvas chrome: the lineage bar, and the sub-canvas and board-file menu items. */
+const components: TLComponents = {
+  TopPanel: SubpageBreadcrumb,
+  ContextMenu: SubpageContextMenu,
+  MainMenu: BoardMainMenu,
+};
+
+/** Screen readers announce a selected shape by its tool name; without this the portal reads as "tool.dg-subpage". */
+const overrides: TLUiOverrides = { translations: { en: { "tool.dg-subpage": "Sub-canvas" } } };
+
+/**
+ * Pages are sub-canvases (a portal on one page opens another). 100 leaves room to grow past the
+ * largest board so far (29 pages); tldraw's own default is 40.
+ */
+const MAX_PAGES = 100;
 
 const SYNC_URL = process.env.NEXT_PUBLIC_SYNC_URL?.replace(/\/+$/, "") || null;
 /**
@@ -69,7 +95,11 @@ function Editor({ onMount, ...props }: { store?: TLStoreWithStatus; persistenceK
       {...props}
       licenseKey={TLDRAW_LICENSE_KEY}
       shapeUtils={customShapeUtils}
-      options={{ maxPages: 1 }}
+      components={components}
+      overrides={overrides}
+      options={{ maxPages: MAX_PAGES }}
+      // The URL follows the page and viewport, so a link can open straight into a sub-canvas.
+      deepLinks
       onMount={(editor) => {
         editor.user.updateUserPreferences({ colorScheme: "light" });
         onMount(editor);
