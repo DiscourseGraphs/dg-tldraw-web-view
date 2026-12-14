@@ -20,6 +20,10 @@ interface DraftMeta {
   convertedFrom?: string;
   /** The label the converted card carried (e.g. GAP), when it had one. */
   label?: string;
+  /** A checkbox the converted card started with (☐ ☑ ☒). */
+  mark?: string;
+  /** The converted card's text after its first paragraph (the title), e.g. an evidence card's figure and source lines. */
+  detail?: string;
 }
 
 /**
@@ -113,6 +117,15 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
         className="mt-1 w-full resize-y rounded-md border border-[var(--dg-line)] bg-white px-2 py-1.5 text-sm leading-snug outline-none focus:border-[var(--dg-muted)]"
       />
 
+      {meta.detail && (
+        <div className="mt-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]">Rest of the card</div>
+          <p className="mt-1 whitespace-pre-wrap break-words rounded-md border border-[var(--dg-line)] bg-[var(--dg-bg)] px-2 py-1.5 text-xs leading-relaxed">
+            {meta.detail}
+          </p>
+        </div>
+      )}
+
       <div className="mt-3">
         <div className="text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]">Type</div>
         <div className="mt-1 flex flex-wrap gap-1">
@@ -185,7 +198,8 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
             <dt>From</dt>
             <dd>
               {FROM[meta.convertedFrom] ?? `a ${meta.convertedFrom} shape`}
-              {meta.label ? ` labelled ${meta.label}` : ""} on the canvas
+              {meta.label ? ` labelled ${meta.label}` : ""}
+              {meta.mark ? ` with a ${meta.mark} box` : ""} on the canvas
             </dd>
           </>
         )}

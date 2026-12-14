@@ -68,17 +68,32 @@ export function typeForCode(types: GraphNodeType[], code: string): GraphNodeType
   return types.find((t) => t.id.toUpperCase() === target || t.prefix.toUpperCase() === target);
 }
 
+/** A checkbox at the start of a card ("☐ CLM - …"), which some boards use to mark review state. */
+const CHECKBOX = /^\s*([☐☑☒])[^\S\n]*/u;
+
+/** Split a leading checkbox off `text`: the box, and the text after it. */
+export function readCheckbox(text: string): { mark: string | null; rest: string } {
+  const m = text.match(CHECKBOX);
+  return m ? { mark: m[1], rest: text.slice(m[0].length) } : { mark: null, rest: text };
+}
+
 /**
  * A card's discourse label: `meta.dgKind` when a script made the board, else a leading code with a
  * separator ("EVD - …", "GAP: …", or the code alone on its first line). A code without a separator
- * ("CLMs are…") is ordinary text. Returns the code and the text after it.
+ * ("CLMs are…") is ordinary text. A checkbox before the code is skipped ("☐ CLM - …"). Returns the
+ * code, the text after it, and the checkbox, if there was one.
  */
-export function readLabel(text: string, meta: Record<string, unknown> | undefined, codes: string[]): { code: string; rest: string } | null {
+export function readLabel(
+  text: string,
+  meta: Record<string, unknown> | undefined,
+  codes: string[],
+): { code: string; rest: string; mark: string | null } | null {
+  const { mark, rest: body } = readCheckbox(text);
   const kind = typeof meta?.dgKind === "string" ? meta.dgKind.toUpperCase() : null;
-  const m = codes.length ? text.match(new RegExp(`^\\s*(${codes.join("|")})(?:\\s*[-–—:·]\\s*|\\s*\\n\\s*)`, "i")) : null;
-  if (kind && codes.includes(kind)) return { code: kind, rest: m && m[1].toUpperCase() === kind ? text.slice(m[0].length) : text };
+  const m = codes.length ? body.match(new RegExp(`^(${codes.join("|")})(?:\\s*[-–—:·]\\s*|[^\\S\\n]*\\n\\s*)`, "i")) : null;
+  if (kind && codes.includes(kind)) return { code: kind, rest: m && m[1].toUpperCase() === kind ? body.slice(m[0].length) : body, mark };
   if (!m) return null;
-  return { code: m[1].toUpperCase(), rest: text.slice(m[0].length) };
+  return { code: m[1].toUpperCase(), rest: body.slice(m[0].length), mark };
 }
 
 /** Every code `readLabel` should recognise: each type's id and prefix, and the aliases. */
