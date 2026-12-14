@@ -2,8 +2,10 @@
 
 Hosts the real-time rooms for the canvas. Adapted from tldraw's `sync-cloudflare`
 template (MIT): one Durable Object per room, room state in DO SQLite storage, image
-uploads in R2. The only project-specific parts are `worker/schema.ts` (registers the
-`discourse-node` shape so the server validates it) and `worker/cors.ts` (origin allowlist).
+uploads in R2. The project-specific parts are `worker/schema.ts` (registers the
+`discourse-node` shape so the server validates it), `worker/cors.ts` (origin allowlist) and
+`worker/graphUploads.ts` (`/api/graphs/:id`: a canvas's own node list, JSON up to 50 MB, stored in
+the same R2 bucket under `graphs/`, write once, not parsed by the worker).
 
 ## One-time setup
 
@@ -66,8 +68,9 @@ any moment:
 About eight such sessions a month fit inside the $5. Each one beyond that costs about $0.02 in
 requests. Splitting people across rooms does not change the total.
 
-R2 (pasted images) and the Vercel-hosted web app are not counted here. Image uploads are
-small next to R2's free 10 GB.
+R2 (pasted images, imported node lists) and the Vercel-hosted web app are not counted here.
+Image uploads and node lists (LIVES, the largest so far, is 14 MB) are small next to R2's free
+10 GB.
 
 **Before a large session**
 

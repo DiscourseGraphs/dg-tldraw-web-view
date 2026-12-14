@@ -4,8 +4,8 @@
 > [oasisresearchlab/dg-tldraw-web-view](https://github.com/oasisresearchlab/dg-tldraw-web-view),
 > kept for trying ideas and for others to build on. It is not a supported product: features may
 > change or break without notice, and the sync server has no login, so anyone with a canvas link
-> can see and edit that canvas. Sub-canvases and nodes made on the canvas (below) exist only in
-> this fork; the hosted links in this README point at the upstream deployment, which does not have
+> can see and edit that canvas. Sub-canvases, nodes made on the canvas and each canvas's own node
+> list (below) exist only in this fork; the hosted links in this README point at the upstream deployment, which does not have
 > them.
 
 A standalone web app that puts a **discourse graph on a real-time collaborative tldraw
@@ -16,7 +16,8 @@ annotate around them with tldraw's normal tools, and open any node in a side pan
 Canvas state persists on the sync server. Nothing writes back to the source graph.
 
 ```
-JSON-LD export  ──import──▶  web/public/graph.json (node store, read-only in the app)
+JSON-LD export  ──import──▶  node store (read-only in the app): the built-in web/public/graph.json,
+                                     │    or a canvas's own list, imported in the browser
                                      │
                                      ▼
    Next.js app (web/)  ◀──websocket──▶  Cloudflare Worker (sync-worker/): one Durable
@@ -36,12 +37,13 @@ JSON-LD export  ──import──▶  web/public/graph.json (node store, read-o
 | `web/components/QualityPanel.tsx`, `web/lib/quality.ts` | Quality signals after the LIVES node page: rows from the node's tags, detail (rater quotes, page crops, verifier scores, tool checks) from `web/public/quality.json`. |
 | `web/components/SubpageShapeUtil.tsx`, `web/lib/subpages.ts` | Sub-canvases: the portal shape (a framed, live map of another page; click its title bar to go in), page lineage, and the actions that make them. |
 | `web/components/NodeMenu.tsx`, `web/components/DraftPane.tsx`, `web/lib/drafts.ts`, `web/lib/nodeTypes.ts` | Nodes made on the canvas: the right-click items (new node, convert to node, convert labelled cards), the Node tab for editing one, and the types you can make (the graph's own plus Hypothesis and Request). |
+| `web/components/NodeListBar.tsx`, `web/lib/roomGraph.ts`, `web/components/GraphProvider.tsx` | Each canvas's node list: the line at the top of Explore (Import nodes, Replace, Remove), the upload and the pointer in the room's document meta, and loading whichever list the canvas uses. |
 | `web/components/SubpageUi.tsx`, `web/lib/boardFile.ts` | The breadcrumb bar on nested pages, the sub-canvas items in the right-click menu, and Import / Download board (.tldr) in the main menu. |
-| `shared/` | Shape props and migrations shared by client and server, plus the node store types. |
+| `shared/` | Shape props and migrations shared by client and server, the node store types, and the JSON-LD converter (`jsonldGraph.ts`) used by both the import tool and the browser. |
 | `sync-worker/` | tldraw sync backend for Cloudflare. See its README for setup. |
 | `schema/` | The JSON-LD import format and context. |
 | `tools/export-lives.mjs` | Exports the Living Evidence Synthesis vault build to JSON-LD. |
-| `tools/import-jsonld.mjs` | Builds the node store from one or more JSON-LD files. |
+| `tools/import-jsonld.mjs` | Builds the built-in node store from one or more JSON-LD files (Discourse Graph or MIRA). Needs Node 22.18 or later. |
 | `tools/tldraw-desktop-to-tldr.mjs` | Converts a tldraw desktop board (`.tldraw`) into a `.tldr` file for Import board. `npm run convert:tldraw -- board.tldraw` |
 | `tools/export-quality.mjs` | Copies the LIVES quality-signal detail into `web/public/quality.json` (loaded on demand). |
 | `data/lives.jsonld` | Sample export: the LIVES graph (913 nodes, 2759 relations, 9 tasks). |
@@ -71,7 +73,9 @@ Open the same `/c/<room>` link in two browsers.
    ($5 a month). See [Capacity and cost](./sync-worker/README.md#capacity-and-cost).
 2. **Web app (Vercel).** Import the repo, set **Root Directory** to `web`, and add two environment
    variables: `NEXT_PUBLIC_SYNC_URL` (the worker URL) and `TLDRAW_LICENSE_KEY`
-   (see below). Both are build-time, so changing them needs a redeploy.
+   (see below). Optionally set `NEXT_PUBLIC_DEFAULT_GRAPH` (see
+   [Bring your own graph](#bring-your-own-graph)). All are build-time, so changing them needs a
+   redeploy.
 3. **Allowlist the web origin.** Add the Vercel origin to `ALLOWED_ORIGINS` in
    `sync-worker/wrangler.toml` and deploy the worker again.
 
@@ -84,13 +88,34 @@ plain name avoids a Vercel dashboard warning about public prefixes).
 
 ## Bring your own graph
 
+There are two ways: give one canvas its own list in the browser, or replace the app's built-in
+list for every canvas.
+
+**One canvas.** In the canvas's Explore tab, **Import nodes…** loads a JSON-LD file: Discourse
+Graph JSON-LD (the format below, which the Roam plugin exports), MIRA JSON-LD (the
+[MIRA](https://mira.science) schema's context, `https://purl.org/mira-science/mira.jsonld`), or an
+already converted `graph.json`. Several JSON-LD files merge into one list. The list is uploaded to
+the sync worker (R2, under `graphs/`, write once) and the canvas's document points at it, so
+everyone in that canvas sees it and other canvases don't. **Replace…** loads another; **Remove**
+goes back to the default list, for everyone in the canvas (with an Undo). Cards already on the
+canvas whose node isn't in the new list keep their last title and type, marked "not in store".
+Needs the sync worker; the upload limit is 50 MB.
+
+A canvas without its own list uses the app's default, set by `NEXT_PUBLIC_DEFAULT_GRAPH`: unset,
+the built-in `web/public/graph.json`; `none`, no list (a new canvas starts with an empty Explore
+tab and the core node types to make nodes with); or the URL of a `graph.json`. The fork's
+deployment uses `none`.
+
+**Every canvas (the built-in list).**
+
 1. Produce JSON-LD in the format described in [`schema/README.md`](./schema/README.md).
    The Roam plugin's "JSON-LD (Experimental)" export works as-is. For an Obsidian vault
    built with the LIVES pipeline:
    `npm run export:lives -- path/to/lib/graph-data.generated.json --vault path/to/vault/sysrev/dgraph`.
    `--vault` reads each note's `aliases` and `taskType`, which the build JSON drops; without it,
    cards show short titles.
-2. `npm run import -- data/your-graph.jsonld` writes `web/public/graph.json`.
+2. `npm run import -- data/your-graph.jsonld` writes `web/public/graph.json`. MIRA JSON-LD works
+   too.
 3. Optional, LIVES only: `npm run export:quality -- --lives path/to/living-evidence-synthesis`
    writes `web/public/quality.json` from the LIVES repo's `lib/quality-signal-detail.generated.json`
    (run the LIVES build first so that file is current). Page crops load from the LIVES site.

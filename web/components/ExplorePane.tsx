@@ -8,6 +8,7 @@ import { addNodeShape, addNodeShapes } from "@/lib/canvas";
 import { createDraftNode } from "@/lib/drafts";
 import { canvasNodeTypes } from "@/lib/nodeTypes";
 import { useGraph } from "./GraphProvider";
+import { NodeListBar } from "./NodeListBar";
 import { useCanvasUi } from "./CanvasUiContext";
 import { PlacedBadge, TypePill } from "./PanelBits";
 import { QUALITY_FILTERS, qualityOf } from "@/lib/quality";
@@ -107,6 +108,7 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-2 border-b border-[var(--dg-line)] px-4 pb-3 pt-3">
+        <NodeListBar editor={editor} />
         <div className="flex items-center gap-1 rounded-lg border border-[var(--dg-line)] bg-white px-2 focus-within:border-[var(--dg-accent)]">
           <span className="text-[var(--dg-muted)]" aria-hidden>
             ⌕
@@ -213,7 +215,7 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
       </div>
 
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-4 py-3">
-        {result.nodes.length === 0 && <li className="text-sm text-[var(--dg-muted)]">No matching nodes.</li>}
+        {result.nodes.length === 0 && index.data.nodes.length > 0 && <li className="text-sm text-[var(--dg-muted)]">No matching nodes.</li>}
         {result.nodes.map((n) => {
           const t = index.typesById.get(n.type);
           const count = placed.get(n.id) ?? 0;

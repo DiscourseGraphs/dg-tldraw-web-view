@@ -51,7 +51,7 @@ export default function Canvas({ roomId }: { roomId: string }) {
   useEffect(() => rememberRoom(roomId), [roomId]);
   const [editor, setEditor] = useState<TldrawEditor | null>(null);
   return (
-    <GraphProvider>
+    <GraphProvider editor={editor}>
       <CanvasUiProvider>
         <div className="fixed inset-0 flex">
           <div className="relative min-w-0 flex-1">

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Standalone tldraw web view for discourse graphs: import nodes as JSON-LD, lay them out on a real-time collaborative canvas, open them in a sidebar.",
   "license": "MIT",
-  "engines": { "node": ">=22 <23" },
+  "engines": { "node": ">=22.18 <23" },
   "workspaces": ["shared", "web", "sync-worker"],
   "scripts": {
     "dev": "npm run dev -w web",
