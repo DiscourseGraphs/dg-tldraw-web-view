@@ -1,9 +1,18 @@
 "use client";
 
 import { useMemo } from "react";
-import { TldrawUiMenuGroup, TldrawUiMenuItem, TldrawUiMenuSubmenu, useEditor, useValue } from "tldraw";
-import { DISCOURSE_NODE_SHAPE, isDraftNodeId, type DiscourseNodeShape, type GraphNodeType } from "@dg/shared";
-import { convertLabelled, convertToNode, createDraftNode, isConvertible, labelledShapes, labelledType } from "@/lib/drafts";
+import { TldrawUiMenuGroup, TldrawUiMenuItem, TldrawUiMenuSubmenu, useEditor, useToasts, useValue } from "tldraw";
+import { DISCOURSE_NODE_SHAPE, isDraftNodeId, type DiscourseNodeShape, type GraphNode, type GraphNodeType } from "@dg/shared";
+import {
+  convertLabelled,
+  convertToListNode,
+  convertToNode,
+  createDraftNode,
+  isConvertible,
+  labelledShapes,
+  labelledType,
+  listNodeFor,
+} from "@/lib/drafts";
 import { canvasNodeTypes } from "@/lib/nodeTypes";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
@@ -11,12 +20,14 @@ import { useCanvasUi } from "./CanvasUiContext";
 /**
  * Right-click items for discourse nodes: make a new node where you clicked, convert the selected
  * sticky, text, labelled shape or image into one, convert every labelled card ("EVD - …") at once,
- * and open a node's card in the side panel.
+ * and open a node's card in the side panel. A card that stands for a node in the room's node list
+ * (its `meta.dgId`) converts to a card of that node rather than a new draft.
  */
 export function NodeMenuItems() {
   const editor = useEditor();
   const { index } = useGraph();
   const { openNode } = useCanvasUi();
+  const toasts = useToasts();
   const types = useMemo(() => canvasNodeTypes(index), [index]);
 
   const state = useValue(
@@ -33,10 +44,11 @@ export function NodeMenuItems() {
         card,
         convertible,
         labelled: convertible ? labelledType(editor, convertible, types) : null,
+        listNode: convertible ? listNodeFor(convertible, index) : null,
         labelledCount: only ? 0 : labelledShapes(editor, pool, types).length,
       };
     },
-    [editor, types],
+    [editor, types, index],
   );
 
   const convert = (t: GraphNodeType) => {
@@ -44,16 +56,30 @@ export function NodeMenuItems() {
     const { nodeId } = convertToNode(editor, state.convertible, t, types);
     openNode(nodeId);
   };
+  const convertToList = (node: GraphNode) => {
+    if (!state.convertible || !index) return;
+    convertToListNode(editor, state.convertible, node, index, types);
+    openNode(node.id);
+  };
   const convertAll = () => {
     const pool = state.nothingSelected ? editor.getCurrentPageShapes() : editor.getSelectedShapes();
-    convertLabelled(editor, pool, types);
+    const { made, linked } = convertLabelled(editor, pool, types, index);
+    if (!made.length) return;
+    const drafts = made.length - linked;
+    toasts.addToast({
+      title: `Converted ${made.length} ${made.length === 1 ? "card" : "cards"}`,
+      description: linked
+        ? `${linked} matched ${linked === 1 ? "a node" : "nodes"} in the node list by id; ${drafts} ${drafts === 1 ? "is a new draft" : "are new drafts"}.`
+        : `${drafts === 1 ? "It is a new draft" : "All are new drafts"}: none matched a node in the node list.`,
+      severity: "success",
+    });
   };
   const newNodeHere = (t: GraphNodeType) => {
     const { nodeId } = createDraftNode(editor, t, { at: editor.inputs.currentPagePoint });
     openNode(nodeId);
   };
 
-  const { card, convertible, labelled, labelledCount, nothingSelected } = state;
+  const { card, convertible, labelled, listNode, labelledCount, nothingSelected } = state;
   if (!card && !convertible && !labelledCount && !nothingSelected) return null;
 
   return (
@@ -65,12 +91,28 @@ export function NodeMenuItems() {
           onSelect={() => openNode(card.props.nodeId)}
         />
       )}
-      {labelled && <TldrawUiMenuItem id="dg-convert-labelled" label={`Convert to ${labelled.type.label}`} onSelect={() => convert(labelled.type)} />}
+      {listNode && (
+        <TldrawUiMenuItem id="dg-convert-list-node" label={`Convert to ${listNode.id} from the node list`} onSelect={() => convertToList(listNode)} />
+      )}
+      {labelled && !listNode && (
+        <TldrawUiMenuItem id="dg-convert-labelled" label={`Convert to ${labelled.type.label}`} onSelect={() => convert(labelled.type)} />
+      )}
       {convertible && (
-        <TldrawUiMenuSubmenu id="dg-convert" label={labelled ? "Convert to another type" : convertible.type === "image" ? "Make node from image" : "Convert to node"}>
+        <TldrawUiMenuSubmenu
+          id="dg-convert"
+          label={
+            listNode
+              ? "Convert to a new draft"
+              : labelled
+                ? "Convert to another type"
+                : convertible.type === "image"
+                  ? "Make node from image"
+                  : "Convert to node"
+          }
+        >
           <TldrawUiMenuGroup id="dg-convert-types">
             {types
-              .filter((t) => t.id !== labelled?.type.id)
+              .filter((t) => listNode || t.id !== labelled?.type.id)
               .map((t) => (
                 <TldrawUiMenuItem key={t.id} id={`dg-convert-${t.id}`} label={t.label} onSelect={() => convert(t)} />
               ))}
