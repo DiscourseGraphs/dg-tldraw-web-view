@@ -26,6 +26,12 @@ export interface DiscourseNodeShapeProps {
   nodeId: string;
   /** Snapshot of the node title at placement time; refreshed from the store when present. A draft's title lives here. */
   title: string;
+  /**
+   * Free text under the title: what the node actually says, in the author's own words. A draft's
+   * body lives here, so it syncs with the room and travels with the board file. Imported nodes keep
+   * their text in the node store and leave this empty.
+   */
+  content: string;
   /** Node type id (e.g. "CLM") and label, snapshotted so the shape renders without the store. */
   nodeType: string;
   typeLabel: string;
@@ -66,6 +72,7 @@ export const discourseNodeShapeProps: RecordProps<DiscourseNodeShape> = {
   h: T.number,
   nodeId: T.string,
   title: T.string,
+  content: T.string,
   nodeType: T.string,
   typeLabel: T.string,
   color: T.string,
@@ -81,6 +88,7 @@ const versions = createShapePropsMigrationIds(DISCOURSE_NODE_SHAPE, {
   AddExpandAndFigure: 1,
   AddShowQuality: 2,
   AddAssetIdAndStatus: 3,
+  AddContent: 4,
 });
 
 export const discourseNodeShapeMigrations = createShapePropsMigrationSequence({
@@ -116,6 +124,15 @@ export const discourseNodeShapeMigrations = createShapePropsMigrationSequence({
       down: (props) => {
         delete props.assetId;
         delete props.status;
+      },
+    },
+    {
+      id: versions.AddContent,
+      up: (props) => {
+        props.content = "";
+      },
+      down: (props) => {
+        delete props.content;
       },
     },
   ],

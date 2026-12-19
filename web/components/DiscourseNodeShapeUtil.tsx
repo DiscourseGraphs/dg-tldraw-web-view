@@ -40,6 +40,7 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
       ...DEFAULT_NODE_SHAPE_SIZE,
       nodeId: "",
       title: "Untitled node",
+      content: "",
       nodeType: "",
       typeLabel: "Node",
       color: "#374151",
@@ -193,6 +194,9 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const node = draft ? undefined : index?.nodesById.get(nodeId);
   const type = node ? index?.typesById.get(node.type) : undefined;
   const text = node?.label ?? shape.props.title;
+  // The card shows a draft's own free text under its title. An imported node's text stays in the
+  // Node tab: it is long, and often markdown with links and figures.
+  const body = draft ? shape.props.content : "";
   const typeLabel = type?.label ?? shape.props.typeLabel;
   const status = draft ? shape.props.status : "";
   const color = type?.color ?? shape.props.color;
@@ -245,7 +249,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
     ro.observe(el);
     if (bodyRef.current) ro.observe(bodyRef.current);
     return () => ro.disconnect();
-  }, [autoHeight, editor, shape.id, text, w, figure?.url, showQuality, picture.url]);
+  }, [autoHeight, editor, shape.id, text, body, w, figure?.url, showQuality, picture.url]);
 
   const update = (props: Partial<DiscourseNodeShape["props"]>) => {
     fitHere.current = true;
@@ -324,7 +328,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               if (draft) startEditing(editor, shape.id);
               if (nodeId) openNode(nodeId);
             }}
-            title={draft ? "Edit the title here, and the type and status in the side panel" : "Open in the side panel"}
+            title={draft ? "Rename it here; its text, type and status are in the side panel" : "Open in the side panel"}
             style={{
               border: "1px solid rgba(255,255,255,0.6)",
               background: "rgba(255,255,255,0.15)",
@@ -387,7 +391,16 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             {editing ? (
               <DraftTitleInput editor={editor} nodeId={nodeId} initial={shape.props.title} />
             ) : (
-              text || <span style={{ color: "#6b7280", fontStyle: "italic" }}>{draft ? "Untitled. Double-click to name it." : ""}</span>
+              <>
+                {text || (
+                  <span style={{ color: "#6b7280", fontStyle: "italic" }}>
+                    {draft && !body ? "Untitled. Double-click to name it." : ""}
+                  </span>
+                )}
+                {body && (
+                  <div style={{ marginTop: 6, fontSize: Math.max(11, fontSize - 2), color: "#4b5563", whiteSpace: "pre-wrap" }}>{body}</div>
+                )}
+              </>
             )}
           </div>
         )}

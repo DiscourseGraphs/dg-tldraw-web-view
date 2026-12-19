@@ -6,10 +6,7 @@ import type { DiscourseNodeShape } from "@dg/shared";
 import { draftShapes, updateDraft } from "@/lib/drafts";
 import { canvasNodeTypes, STATUS_SUGGESTIONS } from "@/lib/nodeTypes";
 import type { GraphIndex } from "@/lib/graph";
-import { TypePill } from "./PanelBits";
-
-const buttonClass =
-  "rounded-md border border-[var(--dg-line)] bg-white px-2.5 py-1 text-xs font-medium hover:bg-[var(--dg-bg)] disabled:opacity-50";
+import { panelButtonClass as buttonClass, panelLabelClass, TextField, TypePill } from "./PanelBits";
 
 /** What a converted node was made from, in words. */
 const FROM: Record<string, string> = { note: "a sticky", text: "a text box", geo: "a shape", image: "an image" };
@@ -34,25 +31,17 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
   const shapes = useValue("dg-draft-shapes", () => (editor ? draftShapes(editor, nodeId) : []), [editor, nodeId]);
   const first: DiscourseNodeShape | undefined = shapes[0];
   const savedTitle = first?.props.title ?? "";
-  const [title, setTitle] = useState(savedTitle);
+  const savedContent = first?.props.content ?? "";
   const savedStatus = first?.props.status ?? "";
   const [status, setStatus] = useState(savedStatus);
   const typingStatus = useRef(false);
-  const typing = useRef(false);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
 
-  // Follow edits made by someone else in the room, unless the user is typing here.
-  useEffect(() => {
-    if (!typing.current) setTitle(savedTitle);
-  }, [savedTitle]);
   useEffect(() => {
     if (!typingStatus.current) setStatus(savedStatus);
   }, [savedStatus]);
-  // A new, untitled node asks for its title straight away.
-  useEffect(() => {
-    // Not while the card itself is being edited: that has the focus.
-    if (!savedTitle && !editor?.getEditingShapeId()) titleRef.current?.focus();
-  }, [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new, untitled node asks for its title straight away. Not while the card itself is being
+  // edited: that has the focus.
+  const askForTitle = !savedTitle && !savedContent && !editor?.getEditingShapeId();
 
   if (!editor || !first)
     return <p className="text-sm text-[var(--dg-muted)]">This node is no longer on the canvas.</p>;
@@ -63,10 +52,6 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
   const meta = (first.meta.dgDraft ?? {}) as DraftMeta;
   const pages = new Set(shapes.map((s) => editor.getAncestorPageId(s)));
 
-  const commitTitle = () => {
-    const next = title.replace(/\s+/g, " ").trim();
-    if (next !== savedTitle) updateDraft(editor, nodeId, { title: next });
-  };
   const commitStatus = () => {
     const next = status.replace(/\s+/g, " ").trim();
     if (next !== savedStatus) updateDraft(editor, nodeId, { status: next });
@@ -88,46 +73,48 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
         </span>
       </div>
 
-      <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]" htmlFor="dg-draft-title">
-        Title
-      </label>
-      <textarea
+      <TextField
         id="dg-draft-title"
-        ref={titleRef}
-        value={title}
-        rows={4}
+        label="Title"
+        saved={savedTitle}
+        onCommit={(next) => updateDraft(editor, nodeId, { title: next })}
+        rows={3}
         placeholder="Name this node…"
-        onFocus={() => (typing.current = true)}
-        onBlur={() => {
-          typing.current = false;
-          commitTitle();
-        }}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-          if (e.key === "Escape") {
-            setTitle(savedTitle);
-            typing.current = false;
-            e.currentTarget.blur();
-          }
-        }}
-        className="mt-1 w-full resize-y rounded-md border border-[var(--dg-line)] bg-white px-2 py-1.5 text-sm leading-snug outline-none focus:border-[var(--dg-muted)]"
+        collapseWhitespace
+        autoFocus={askForTitle}
       />
 
-      {meta.detail && (
+      <TextField
+        id="dg-draft-content"
+        label="Text"
+        saved={savedContent}
+        onCommit={(next) => updateDraft(editor, nodeId, { content: next })}
+        rows={8}
+        multiline
+        placeholder="What this node says, in your own words…"
+        hint="Shown on the card under the title. Line breaks are kept."
+      />
+
+      {/* Cards converted before nodes had free text kept the rest of their text in meta. */}
+      {meta.detail && !savedContent && (
         <div className="mt-3">
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]">Rest of the card</div>
+          <div className={panelLabelClass}>Rest of the card</div>
           <p className="mt-1 whitespace-pre-wrap break-words rounded-md border border-[var(--dg-line)] bg-[var(--dg-bg)] px-2 py-1.5 text-xs leading-relaxed">
             {meta.detail}
           </p>
+          <button
+            type="button"
+            className={`mt-2 ${buttonClass}`}
+            onClick={() => updateDraft(editor, nodeId, { content: meta.detail! })}
+            title="Put it in the Text box above, where it can be edited and shows on the card"
+          >
+            Move into Text
+          </button>
         </div>
       )}
 
       <div className="mt-3">
-        <div className="text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]">Type</div>
+        <div className={panelLabelClass}>Type</div>
         <div className="mt-1 flex flex-wrap gap-1">
           {types.map((t) => {
             const selected = t.id === first.props.nodeType;
@@ -148,7 +135,7 @@ export function DraftPane({ editor, index, nodeId }: { editor: Editor | null; in
         </div>
       </div>
 
-      <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-[var(--dg-muted)]" htmlFor="dg-draft-status">
+      <label className={`mt-3 ${panelLabelClass}`} htmlFor="dg-draft-status">
         Status
       </label>
       <input

@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useMemo, type MouseEvent } from "react";
+import { Fragment, useMemo, useState, type MouseEvent } from "react";
 import type { Editor } from "tldraw";
 import { isDraftNodeId, type GraphNode } from "@dg/shared";
 import { linkedNodes } from "@/lib/graph";
 import { COLLAPSED_SECTIONS, renderMarkdown } from "@/lib/markdown";
 import { addNodeShapeNextTo, showNodeOnCanvas } from "@/lib/canvas";
+import { clearNodeEdit, setNodeEdit, useNodeEdits } from "@/lib/nodeEdits";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
-import { PlacedBadge, TypePill } from "./PanelBits";
+import { panelButtonClass, PlacedBadge, TextField, TypePill } from "./PanelBits";
 import { QualityPanel } from "./QualityPanel";
 import { DraftPane } from "./DraftPane";
 
@@ -22,9 +23,16 @@ export function NodePane({
   placed: Map<string, number>;
   jumpTo: (nodeId: string) => void;
 }) {
-  const { index } = useGraph();
+  const { index, baseIndex } = useGraph();
   const { openNodeId, openNode, setTab } = useCanvasUi();
   const node = openNodeId && index ? index.nodesById.get(openNodeId) : undefined;
+  // Edits to an imported node are kept in the room, not written back to the list it came from.
+  const edits = useNodeEdits(editor);
+  const edit = openNodeId ? edits[openNodeId] : undefined;
+  const imported = openNodeId && baseIndex ? baseIndex.nodesById.get(openNodeId) : undefined;
+  // Which node's text is open for editing: opening another node closes the editor again.
+  const [editingFor, setEditingFor] = useState<string | null>(null);
+  const editingText = Boolean(openNodeId) && editingFor === openNodeId;
 
   const html = useMemo(() => (node ? renderMarkdown(node.content, index, { collapse: COLLAPSED_SECTIONS }) : ""), [node, index]);
   const groups = useMemo(() => (node && index ? linkedNodes(index, node.id) : []), [node, index]);
@@ -72,28 +80,81 @@ export function NodePane({
         <TypePill label={type?.label ?? node.type} color={type?.color ?? "#374151"} />
         <span className="text-xs text-[var(--dg-muted)]">{node.id}</span>
         {node.status && <span className="text-xs text-[var(--dg-muted)]">· {node.status}</span>}
+        {edit && (
+          <span className="text-xs text-[var(--dg-accent)]" title={`Edited on this canvas${edit.editedBy ? ` by ${edit.editedBy}` : ""}`}>
+            · edited here
+          </span>
+        )}
       </div>
-      <h2 className="mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]">{node.label}</h2>
-      {node.label !== node.title && node.type !== "SRC" && (
-        <p className="mt-1 text-xs text-[var(--dg-muted)]">Short title: {node.title}</p>
+
+      {editingText && editor && imported ? (
+        <>
+          <TextField
+            id="dg-node-title"
+            label="Title"
+            saved={node.label}
+            onCommit={(next) => setNodeEdit(editor, imported, { title: next })}
+            rows={3}
+            collapseWhitespace
+            autoFocus
+            placeholder={imported.label}
+          />
+          <TextField
+            id="dg-node-content"
+            label="Text"
+            saved={node.content}
+            onCommit={(next) => setNodeEdit(editor, imported, { content: next })}
+            rows={14}
+            multiline
+            placeholder="What this node says…"
+            hint="Markdown, as in the imported list. Kept on this canvas: the list itself is not changed."
+          />
+        </>
+      ) : (
+        <>
+          <h2 className="mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]">{node.label}</h2>
+          {node.label !== node.title && node.type !== "SRC" && (
+            <p className="mt-1 text-xs text-[var(--dg-muted)]">Short title: {node.title}</p>
+          )}
+        </>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => editor && showNodeOnCanvas(editor, index, node, null)}
-          className="rounded-md border border-[var(--dg-line)] bg-white px-2.5 py-1 text-xs font-medium hover:bg-[var(--dg-bg)]"
+          className={panelButtonClass}
           title={placed.get(node.id) ? "Jump to its card" : "Place it on the canvas"}
         >
           Show on canvas
         </button>
         {(placed.get(node.id) ?? 0) > 0 && (
+          <button type="button" onClick={() => editor && addNextTo(node)} className={panelButtonClass}>
+            Add another copy
+          </button>
+        )}
+        {editor && imported && (
           <button
             type="button"
-            onClick={() => editor && addNextTo(node)}
-            className="rounded-md border border-[var(--dg-line)] bg-white px-2.5 py-1 text-xs font-medium hover:bg-[var(--dg-bg)]"
+            onClick={() => setEditingFor(editingText ? null : node.id)}
+            className={panelButtonClass}
+            title={
+              editingText
+                ? "Back to the formatted text"
+                : "Change this node's title and text for this canvas (the imported list is left alone)"
+            }
           >
-            Add another copy
+            {editingText ? "Done" : "Edit"}
+          </button>
+        )}
+        {editor && edit && (
+          <button
+            type="button"
+            onClick={() => clearNodeEdit(editor, node.id)}
+            className={panelButtonClass}
+            title="Drop this canvas's changes and show the imported title and text again"
+          >
+            Revert to imported
           </button>
         )}
         {node.url && (
@@ -101,7 +162,7 @@ export function NodePane({
             href={node.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md border border-[var(--dg-line)] bg-white px-2.5 py-1 text-xs font-medium hover:bg-[var(--dg-bg)]"
+            className={panelButtonClass}
           >
             Open source page ↗
           </a>
@@ -111,7 +172,7 @@ export function NodePane({
 
       {qualityFrom && <QualityPanel key={qualityFrom.id} node={qualityFrom} liveUrl={node.url ?? undefined} />}
 
-      <div className="dg-prose mt-4" onClick={onContentClick} dangerouslySetInnerHTML={{ __html: html }} />
+      {!editingText && <div className="dg-prose mt-4" onClick={onContentClick} dangerouslySetInnerHTML={{ __html: html }} />}
 
       {groups.length > 0 && (
         <section className="mt-6 border-t border-[var(--dg-line)] pt-4">

@@ -61,6 +61,8 @@ export function addNodeShape(
       h,
       nodeId: node.id,
       title: node.label,
+      // An imported node's text stays in the node store; the card reads it from there.
+      content: "",
       nodeType: node.type,
       typeLabel: type?.label ?? node.type,
       color: type?.color ?? "#374151",

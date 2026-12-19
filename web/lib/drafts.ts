@@ -46,17 +46,28 @@ function provenance(editor: Editor, extra: Record<string, unknown> = {}) {
 
 const CARD_HEADER_H = 28;
 const LINE_H = 19;
+const CONTENT_LINE_H = 16;
+
+/** Lines `text` takes on a card `w` wide, at `perChar` px a character, counting its own line breaks. */
+function textLines(text: string, w: number, perChar: number, cap: number) {
+  if (!text) return 0;
+  let lines = 0;
+  for (const para of text.split("\n")) lines += Math.max(1, Math.ceil((para.length * perChar) / (w - 22)));
+  return Math.min(cap, lines);
+}
 
 /**
- * A text card big enough for its title (to eight lines; longer titles get "Show more"). `width`
- * keeps the width of the shape a card replaces (240 to 480), so a converted board keeps its layout;
- * the card is never taller than its title needs, so it can't run into what was below.
+ * A text card big enough for its title (to eight lines) and the first lines of its free text; what
+ * doesn't fit gets "Show more". `width` keeps the width of the shape a card replaces (240 to 480),
+ * so a converted board keeps its layout; the card is never taller than its text needs, so it can't
+ * run into what was below.
  */
-function textCardSize(nodeType: string, title: string, width?: number) {
+function textCardSize(nodeType: string, title: string, content = "", width?: number) {
   const base = defaultNodeShapeSize(nodeType);
   const w = width ? Math.min(480, Math.max(240, width)) : base.w;
-  const lines = Math.min(8, Math.max(1, Math.ceil((title.length * 7.4) / (w - 22))));
-  return { w, h: Math.max(width ? 80 : base.h, CARD_HEADER_H + 22 + lines * LINE_H) };
+  const lines = Math.max(1, textLines(title, w, 7.4, 8));
+  const bodyH = content ? 6 + textLines(content, w, 6.6, 6) * CONTENT_LINE_H : 0;
+  return { w, h: Math.max(width ? 80 : base.h, CARD_HEADER_H + 22 + lines * LINE_H + bodyH) };
 }
 
 /** A card with an image above a short title. */
@@ -84,7 +95,7 @@ export function createDraftNode(editor: Editor, type: GraphNodeType, opts: { tit
     type: DISCOURSE_NODE_SHAPE,
     x: c.x - w / 2,
     y: c.y - h / 2,
-    props: { w, h, nodeId, title, ...typeProps(type), assetId: null, status: "" },
+    props: { w, h, nodeId, title, content: "", ...typeProps(type), assetId: null, status: "" },
     meta: provenance(editor),
   });
   editor.select(id);
@@ -202,7 +213,7 @@ const SOURCE_STRIP_H = 26;
  * Replace `shape` with a card where it stands: same parent (a card in a frame stays in the frame),
  * position, rotation and z-order, and about the same size. The card is either a list node's (it
  * shows the node from the node list, as Explore's "+" does) or a new draft, whose title is the
- * text's first paragraph (minus its label, when it had one) and whose detail keeps the rest; an
+ * text's first paragraph (minus its label, when it had one) and whose free text keeps the rest; an
  * image shows on the card. Arrows attached to the old shape move to the new card. The old shape's
  * meta (e.g. a board script's source key or `dgId`) is kept, except its label (`dgKind`), which is
  * recorded as where the card came from instead. No undo stopping point: callers mark one, so a
@@ -212,6 +223,10 @@ function replaceWithNode(editor: Editor, shape: TLShape, r: Replacement): { shap
   const id = createShapeId();
   const nodeId = r.node ? r.node.id : newDraftNodeId();
   const title = r.node ? r.node.label : r.title;
+  // The rest of a converted card becomes the draft's free text, so it can be read and edited like
+  // any other node text. A list node's card keeps the node's own text, and its card text goes in
+  // meta.dgLinked instead.
+  const content = r.node ? "" : r.detail;
   let size: { w: number; h: number };
   let assetId: TLImageShape["props"]["assetId"] = null;
   if (shape.type === "image") {
@@ -221,7 +236,7 @@ function replaceWithNode(editor: Editor, shape: TLShape, r: Replacement): { shap
     const aspect = asset?.props.w && asset.props.h ? asset.props.h / asset.props.w : image.props.h / Math.max(1, image.props.w);
     size = imageCardSize(aspect, title);
   } else {
-    size = textCardSize(r.type.id, title, editor.getShapeGeometry(shape).bounds.w);
+    size = textCardSize(r.type.id, title, content, editor.getShapeGeometry(shape).bounds.w);
     if (r.node?.type === "EVD") size.h += SOURCE_STRIP_H;
   }
   const from = { convertedFrom: shape.type, ...(r.label ? { label: r.label } : {}), ...(r.mark ? { mark: r.mark } : {}) };
@@ -235,12 +250,12 @@ function replaceWithNode(editor: Editor, shape: TLShape, r: Replacement): { shap
     index: shape.index,
     // A label can carry a draft's status: GAP converts to a Request with status "candidate". A list
     // node's card has none of its own: it shows the node from the list.
-    props: { ...size, nodeId, title, ...typeProps(r.type), assetId, status: !r.node && r.label ? statusForLabel(r.label, r.type.id) : "" },
+    props: { ...size, nodeId, title, content, ...typeProps(r.type), assetId, status: !r.node && r.label ? statusForLabel(r.label, r.type.id) : "" },
     meta: {
       ...withoutKind(shape.meta),
       ...(r.node
         ? { dgLinked: { convertedBy: userName(editor), convertedAt: new Date().toISOString(), ...from, text: r.text } }
-        : provenance(editor, { ...from, ...(r.detail ? { detail: r.detail } : {}) })),
+        : provenance(editor, from)),
     },
   });
   for (const binding of editor.getBindingsToShape<TLArrowBinding>(shape.id, "arrow")) {
@@ -350,19 +365,32 @@ export function draftShapes(editor: Editor, nodeId: string): DiscourseNodeShape[
   return out;
 }
 
-/** Change a draft's title, type or status on every card that shows it. One undo step. */
-export function updateDraft(editor: Editor, nodeId: string, change: { title?: string; type?: GraphNodeType; status?: string }) {
+const CHANGE_NAME = (c: DraftChange) =>
+  c.type ? "change node type" : c.status !== undefined ? "change node status" : c.content !== undefined ? "edit node text" : "rename node";
+
+export interface DraftChange {
+  title?: string;
+  content?: string;
+  type?: GraphNodeType;
+  status?: string;
+}
+
+/** Change a draft's title, free text, type or status on every card that shows it. One undo step. */
+export function updateDraft(editor: Editor, nodeId: string, change: DraftChange) {
   const shapes = draftShapes(editor, nodeId);
   if (!shapes.length) return;
-  editor.markHistoryStoppingPoint(change.type ? "change node type" : change.status !== undefined ? "change node status" : "rename node");
+  editor.markHistoryStoppingPoint(CHANGE_NAME(change));
   editor.run(() => {
     for (const s of shapes) {
       const props: Partial<DiscourseNodeShape["props"]> = change.type ? typeProps(change.type) : {};
       if (change.status !== undefined) props.status = change.status;
-      if (change.title !== undefined) {
-        props.title = change.title;
-        // A text card grows to fit a longer title; it never shrinks what someone sized.
-        if (!s.props.assetId && !s.props.expanded) props.h = Math.max(s.props.h, textCardSize(s.props.nodeType, change.title, s.props.w).h);
+      if (change.title !== undefined) props.title = change.title;
+      if (change.content !== undefined) props.content = change.content;
+      if (change.title !== undefined || change.content !== undefined) {
+        // A text card grows to fit longer text; it never shrinks what someone sized.
+        const title = change.title ?? s.props.title;
+        const content = change.content ?? s.props.content;
+        if (!s.props.assetId && !s.props.expanded) props.h = Math.max(s.props.h, textCardSize(s.props.nodeType, title, content, s.props.w).h);
       }
       editor.updateShape<DiscourseNodeShape>({ id: s.id, type: DISCOURSE_NODE_SHAPE, props });
     }
