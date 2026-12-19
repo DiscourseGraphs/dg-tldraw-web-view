@@ -5,6 +5,7 @@ import { emptyGraph, type GraphData } from "@dg/shared";
 import { useValue, type Editor } from "tldraw";
 import { indexGraph, type GraphIndex } from "@/lib/graph";
 import { DEFAULT_GRAPH_URL, loadGraph, loadedGraph, readRoomGraph, type RoomGraphRef } from "@/lib/roomGraph";
+import { applyNodeEdits, useNodeEdits } from "@/lib/nodeEdits";
 
 /** Where the room's node list comes from: its own import, the app's default, or nowhere (empty). */
 export type GraphSource =
@@ -14,12 +15,14 @@ export type GraphSource =
 
 interface GraphState {
   index: GraphIndex | null;
+  /** The list as it was imported, without this canvas's edits: what "Revert to imported" restores. */
+  baseIndex: GraphIndex | null;
   error: string | null;
   /** Null until the canvas has loaded the room, which says which list it uses. */
   source: GraphSource | null;
 }
 
-const GraphContext = createContext<GraphState>({ index: null, error: null, source: null });
+const GraphContext = createContext<GraphState>({ index: null, baseIndex: null, error: null, source: null });
 
 const EMPTY = indexGraph(emptyGraph());
 const indexes = new WeakMap<GraphData, GraphIndex>();
@@ -55,11 +58,20 @@ export function GraphProvider({ editor, children }: { editor: Editor | null; chi
     };
   }, [url]);
 
-  const data = url ? loadedGraph(url) : null;
+  const loadedData = url ? loadedGraph(url) : null;
+  // Titles and text edited on this canvas lie over the imported list, so every view — cards,
+  // Explore, the Node tab — reads the same text.
+  const edits = useNodeEdits(editor);
+  const data = useMemo(() => (loadedData ? applyNodeEdits(loadedData, edits) : null), [loadedData, edits]);
   const error = failed && failed.url === url ? failed.error : null;
   const value = useMemo<GraphState>(
-    () => ({ index: source?.kind === "none" ? EMPTY : data ? indexOf(data) : null, error, source }),
-    [source, data, error],
+    () => ({
+      index: source?.kind === "none" ? EMPTY : data ? indexOf(data) : null,
+      baseIndex: source?.kind === "none" ? EMPTY : loadedData ? indexOf(loadedData) : null,
+      error,
+      source,
+    }),
+    [source, data, loadedData, error],
   );
   return <GraphContext.Provider value={value}>{children}</GraphContext.Provider>;
 }
