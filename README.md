@@ -30,7 +30,7 @@ JSON-LD export  ──import──▶  node store (read-only in the app): the bu
 | Path | What |
 |---|---|
 | `web/` | Next.js 16 app. `/` picks a canvas, `/c/<room>` is a canvas. tldraw 5.x. |
-| `web/components/DiscourseNodeShapeUtil.tsx` | The custom shape: a card showing the node's label (first alias), with Show more/Hide. EVD cards add a source strip (citekey opens the source) and a toggle for the grounding table, figure, or quote snapshot. |
+| `web/components/DiscourseNodeShapeUtil.tsx`, `web/lib/cardColors.ts` | The custom shape: a solid block in its type's color showing the node's label (first alias), with Show more/Hide. EVD cards add a source strip (citekey opens the source) and a toggle for the grounding table, figure, or quote snapshot. |
 | `web/components/SidePanel.tsx` | The always-present right panel with two tabs, Explore and Node, and an "i" button (instructions placeholder). |
 | `web/components/ExplorePane.tsx` | Explore tab: search (press `/`), filter by type, task (`task/*` tags), on/not on canvas, and quality (EVDs and sources); drag rows onto the canvas or press `+`. |
 | `web/components/NodePane.tsx` | Node tab: the node's markdown, metadata, and linked nodes, with "on canvas" counts that jump to the cards. Long appraisal tables and Metadata start collapsed. |
@@ -128,6 +128,10 @@ A canvas can hold **sub-canvases**: a portal shape on one page opens another pag
 room, and that page can hold portals of its own, to any depth. A portal looks like a framed card
 whose body is a live, scaled map of the page it opens (shapes in place, discourse types in their
 colors, images, titles where they fit). Everyone in the room sees the same nesting.
+
+A portal and a node card are drawn to be told apart even when they share a color: a portal is a
+window (white, with a title bar and a shadow), and a node is a flat block of its type's color with
+no title bar, as in the Discourse Graph plugins.
 
 - **Go in:** click a portal's title bar, or double-click it. A bar at the top shows where you are
   (`Root ▸ Cell ▸ Early endosome`), with a Back button; every segment is a link.

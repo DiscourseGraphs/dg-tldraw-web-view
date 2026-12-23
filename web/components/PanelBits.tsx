@@ -98,10 +98,11 @@ export function TextField({
   );
 }
 
-export function TypePill({ label, color, small }: { label: string; color: string; small?: boolean }) {
+/** `truncate`: give way (with an ellipsis) where space is short, as on a narrow card. */
+export function TypePill({ label, color, small, truncate }: { label: string; color: string; small?: boolean; truncate?: boolean }) {
   return (
     <span
-      className={`inline-block shrink-0 rounded font-semibold uppercase tracking-wide text-white ${small ? "px-1 py-px text-[10px]" : "px-1.5 py-0.5 text-[11px]"}`}
+      className={`inline-block ${truncate ? "min-w-0 truncate" : "shrink-0"} rounded font-semibold uppercase tracking-wide text-white ${small ? "px-1 py-px text-[10px]" : "px-1.5 py-0.5 text-[11px]"}`}
       style={{ background: color }}
     >
       {label}
