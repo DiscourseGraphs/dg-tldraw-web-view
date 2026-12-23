@@ -29,6 +29,11 @@ import { sourceOf } from "@/lib/graph";
 import { useGraph } from "./GraphProvider";
 import { openNodeFromShapeUtil, useCanvasUi } from "./CanvasUiContext";
 import { updateDraft } from "@/lib/drafts";
+import { CARD_PANEL, cardColors, type CardColors } from "@/lib/cardColors";
+import { TypePill } from "./PanelBits";
+
+/** Rounder than a sub-canvas portal (10), like the Roam plugin's nodes. */
+const RADIUS = 14;
 
 export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape> {
   static override type = DISCOURSE_NODE_SHAPE;
@@ -81,7 +86,7 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
 
   getIndicatorPath(shape: DiscourseNodeShape) {
     const path = new Path2D();
-    path.roundRect(0, 0, shape.props.w, shape.props.h, 10);
+    path.roundRect(0, 0, shape.props.w, shape.props.h, RADIUS);
     return path;
   }
 }
@@ -171,8 +176,9 @@ const KIND_ORDER: Record<GroundingImage["kind"], number> = { table: 0, figure: 0
 const KIND_LABEL: Record<GroundingImage["kind"], string> = { table: "Table", figure: "Figure", other: "Image", quote: "Quote" };
 
 const btnStyle = (color: string): React.CSSProperties => ({
+  flexShrink: 0,
   border: `1px solid ${color}66`,
-  background: "#fff",
+  background: CARD_PANEL,
   color,
   borderRadius: 4,
   fontSize: 11,
@@ -200,6 +206,8 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const typeLabel = type?.label ?? shape.props.typeLabel;
   const status = draft ? shape.props.status : "";
   const color = type?.color ?? shape.props.color;
+  const colors = useMemo(() => cardColors(color), [color]);
+  const { fill, ink, line } = colors;
   const missing = Boolean(index && nodeId && !node && !draft);
   const isOpen = openNodeId === nodeId;
   const editing = useIsEditing(shape.id) && draft;
@@ -217,6 +225,8 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const quality = useMemo(() => (isEvd ? readQuality(node) : null), [isEvd, node]);
   const autoHeight = expanded || Boolean(figure) || showQuality;
   const compact = !autoHeight && h < 80;
+  /** Only the top row fits, so it takes the whole card and carries the text. */
+  const oneLine = compact && !editing;
 
   // Auto-height: while expanded or showing a figure, the card follows its content. The client that
   // made the change fits exactly; others only grow the card, so clients with slightly different
@@ -277,12 +287,14 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         width: w,
         height: h,
         pointerEvents: "all",
-        background: "#fff",
-        border: `2px ${draft ? "dashed" : "solid"} ${color}`,
-        boxShadow: isOpen ? `0 0 0 3px ${color}33` : "0 1px 2px rgba(0,0,0,0.06)",
-        borderRadius: 10,
+        // A flat block of the type's color, with no title bar, white body or shadow: those belong to
+        // the sub-canvas portal, which is a window onto another page.
+        background: fill,
+        border: draft ? `2px dashed ${color}` : `2px solid ${fill}`,
+        boxShadow: isOpen ? `0 0 0 3px ${color}66` : "none",
+        borderRadius: RADIUS,
         overflow: "hidden",
-        color: "#1f2a24",
+        color: ink,
         fontFamily: "ui-sans-serif, system-ui, sans-serif",
       }}
     >
@@ -295,31 +307,39 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             display: "flex",
             alignItems: "center",
             gap: 6,
-            flexShrink: 0,
-            padding: compact ? "4px 8px" : "6px 10px",
-            background: color,
-            color: "#fff",
+            flex: oneLine ? "1 1 0" : "none",
+            padding: oneLine ? "0 8px" : "8px 10px 0",
             fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            whiteSpace: "nowrap",
           }}
         >
-          <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {typeLabel}
-            {status && <span style={{ marginLeft: 6, opacity: 0.85, textTransform: "none", letterSpacing: 0 }}>· {status}</span>}
-            {missing && <span style={{ marginLeft: 6, opacity: 0.8 }}>· not in store</span>}
-          </span>
-          {draft ? (
+          <TypePill label={typeLabel} color={color} truncate />
+          {draft && (
             <span
               title="Made on this canvas: not in the imported graph"
-              style={{ opacity: 0.95, fontWeight: 600, textTransform: "none", letterSpacing: 0, border: "1px solid rgba(255,255,255,0.6)", borderRadius: 4, padding: "0 5px" }}
+              style={{ flexShrink: 0, border: `1px solid ${color}80`, borderRadius: 4, padding: "0 5px", fontWeight: 600 }}
             >
               draft
             </span>
-          ) : (
-            <span style={{ opacity: 0.8, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>{nodeId}</span>
           )}
+          {/* Short of room, this gives way before the type does. */}
+          {(status || missing) && (
+            <span style={{ flex: "0 1000 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+              {status || "not in store"}
+            </span>
+          )}
+          {/* A card too short for its text shows the start of it here, in place of the id. */}
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              ...(oneLine ? { fontSize: 12, fontWeight: 500 } : { textAlign: "right", opacity: 0.8 }),
+            }}
+          >
+            {oneLine ? text : !draft && nodeId}
+          </span>
           <button
             type="button"
             {...stop}
@@ -329,17 +349,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               if (nodeId) openNode(nodeId);
             }}
             title={draft ? "Rename it here; its text, type and status are in the side panel" : "Open in the side panel"}
-            style={{
-              border: "1px solid rgba(255,255,255,0.6)",
-              background: "rgba(255,255,255,0.15)",
-              color: "#fff",
-              borderRadius: 5,
-              fontSize: 11,
-              padding: "1px 7px",
-              cursor: "pointer",
-              textTransform: "none",
-              letterSpacing: 0,
-            }}
+            style={btnStyle(ink)}
           >
             {draft ? "Edit" : "Open"}
           </button>
@@ -352,8 +362,10 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "#f6f5f1",
-              borderBottom: "1px solid #e5e1d8",
+              marginTop: 8,
+              background: CARD_PANEL,
+              borderTop: `1px solid ${line}`,
+              borderBottom: `1px solid ${line}`,
               overflow: "hidden",
             }}
           >
@@ -366,12 +378,12 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
                 style={{ display: "block", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", pointerEvents: "none" }}
               />
             ) : (
-              <span style={{ fontSize: 11, color: "#6b7280" }}>Loading image…</span>
+              <span style={{ fontSize: 11 }}>Loading image…</span>
             )}
           </div>
         )}
 
-        {(!compact || editing) && (
+        {!oneLine && (
           <div
             ref={bodyRef}
             style={{
@@ -379,8 +391,9 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               ...(assetId && !autoHeight ? { maxHeight: `calc(${fontSize * 1.35 * 3}px + 14px)` } : {}),
               minHeight: 0,
               overflow: "hidden",
-              padding: "8px 10px 6px",
+              padding: "6px 10px",
               fontSize,
+              fontWeight: 500,
               lineHeight: 1.35,
               overflowWrap: "anywhere",
               ...(overflowing && !autoHeight
@@ -393,12 +406,12 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             ) : (
               <>
                 {text || (
-                  <span style={{ color: "#6b7280", fontStyle: "italic" }}>
+                  <span style={{ fontStyle: "italic", opacity: 0.8 }}>
                     {draft && !body ? "Untitled. Double-click to name it." : ""}
                   </span>
                 )}
                 {body && (
-                  <div style={{ marginTop: 6, fontSize: Math.max(11, fontSize - 2), color: "#4b5563", whiteSpace: "pre-wrap" }}>{body}</div>
+                  <div style={{ marginTop: 6, fontSize: Math.max(11, fontSize - 2), fontWeight: 400, whiteSpace: "pre-wrap" }}>{body}</div>
                 )}
               </>
             )}
@@ -408,7 +421,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         {/* With only the figure open the card is auto-height, so the full text already shows. */}
         {!compact && ((overflowing && !autoHeight) || expanded) && (
           <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 10px 6px", flexShrink: 0 }}>
-            <button type="button" className="dg-hover-underline" {...stop} onClick={toggleExpanded} style={{ ...btnStyle("#6b7280"), border: "none", padding: 0 }}>
+            <button type="button" className="dg-hover-underline" {...stop} onClick={toggleExpanded} style={{ ...btnStyle(ink), border: "none", background: "none", padding: 0 }}>
               {expanded ? "Hide" : "Show more"}
             </button>
           </div>
@@ -422,9 +435,8 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               gap: 6,
               flexShrink: 0,
               padding: "4px 10px",
-              borderTop: `1px solid ${color}33`,
-              background: `${color}0d`,
-              color,
+              borderTop: `1px solid ${line}`,
+              background: CARD_PANEL,
               fontSize: 11,
             }}
           >
@@ -443,7 +455,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
                   border: "none",
                   background: "none",
                   padding: 0,
-                  color,
+                  color: ink,
                   fontSize: 11,
                   textAlign: "left",
                   cursor: source ? "pointer" : "default",
@@ -463,7 +475,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               onClick={figures.length ? toggleFigure : undefined}
               aria-disabled={!figures.length}
               title={figures.length ? (showFigure ? "Hide the snapshot" : "Show the grounding snapshot from the paper") : "No snapshot available"}
-              style={{ ...btnStyle(color), ...(figures.length ? {} : { opacity: 0.4, cursor: "not-allowed" }) }}
+              style={{ ...btnStyle(ink), ...(figures.length ? {} : { opacity: 0.4, cursor: "not-allowed" }) }}
             >
               {showFigure && figures.length ? "▾" : "▸"} {figures.length ? KIND_LABEL[figures[0].kind] : "Snapshot"}
             </button>
@@ -471,12 +483,12 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         )}
 
         {quality && !compact && (
-          <QualityStrip quality={quality} open={showQuality} onToggle={toggleQuality} stop={stop} />
+          <QualityStrip quality={quality} colors={colors} open={showQuality} onToggle={toggleQuality} stop={stop} />
         )}
-        {quality && showQuality && <QualityGrid quality={quality} />}
+        {quality && showQuality && <QualityGrid quality={quality} colors={colors} />}
 
         {figure && (
-          <div style={{ borderTop: "1px solid #e5e1d8", background: "#fafaf8", padding: 6, flexShrink: 0 }}>
+          <div style={{ borderTop: `1px solid ${line}`, background: CARD_PANEL, padding: 6, flexShrink: 0 }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- remote image from the source site, sized by the card */}
             <img
               src={figure.url}
@@ -485,16 +497,16 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               {...stop}
               onClick={() => setZoomed(figure)}
               title="Click to enlarge"
-              style={{ display: "block", width: "100%", border: "1px solid #e5e1d8", borderRadius: 4, background: "#fff", cursor: "zoom-in" }}
+              style={{ display: "block", width: "100%", border: `1px solid ${line}`, borderRadius: 4, background: "#fff", cursor: "zoom-in" }}
             />
-            <div style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 4, fontSize: 11, color: "#6b7280" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 4, fontSize: 11 }}>
               <span style={{ flex: 1 }}>{figure.label.replace(/^./, (c) => c.toUpperCase())} · click to enlarge</span>
               {figures.length > 1 && (
                 <button
                   type="button"
                   {...stop}
                   onClick={() => update({ figureIndex: (figureIndex + 1) % figures.length })}
-                  style={{ ...btnStyle("#6b7280") }}
+                  style={btnStyle(ink)}
                 >
                   Next ({(figureIndex % figures.length) + 1}/{figures.length})
                 </button>
@@ -517,16 +529,17 @@ const tip = (r: QualityRow) => `${r.label}: ${r.status}`;
 /** Headline signals (TRIPOD, Open data, AI check) and the shared Quality toggle. */
 function QualityStrip({
   quality,
+  colors,
   open,
   onToggle,
   stop,
 }: {
   quality: Quality;
+  colors: CardColors;
   open: boolean;
   onToggle: () => void;
   stop: Record<string, (e: React.PointerEvent | React.MouseEvent) => void>;
 }) {
-  const ink = "#4b5563";
   const item = (r: QualityRow, label: React.ReactNode) => (
     <span title={tip(r)} style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
       {label}
@@ -538,12 +551,11 @@ function QualityStrip({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 10,
+        gap: 8,
         flexShrink: 0,
         padding: "4px 10px",
-        borderTop: "1px solid #e5e1d8",
-        background: "#fafaf8",
-        color: ink,
+        borderTop: `1px solid ${colors.line}`,
+        background: CARD_PANEL,
         fontSize: 11,
       }}
     >
@@ -551,7 +563,7 @@ function QualityStrip({
       {item(quality.openData, "Open data")}
       {item(quality.aiCheck, "AI check")}
       <span style={{ flex: 1 }} />
-      <button type="button" {...stop} onClick={onToggle} title={open ? "Hide quality signals" : "Show quality signals"} style={btnStyle(ink)}>
+      <button type="button" {...stop} onClick={onToggle} title={open ? "Hide quality signals" : "Show quality signals"} style={btnStyle(colors.ink)}>
         {open ? "▾" : "▸"} Quality
       </button>
     </div>
@@ -559,12 +571,12 @@ function QualityStrip({
 }
 
 /** Validity / Design / Analyses signals as dots. Hover for the value; the Node tab has the detail. */
-function QualityGrid({ quality }: { quality: Quality }) {
+function QualityGrid({ quality, colors }: { quality: Quality; colors: CardColors }) {
   return (
-    <div style={{ borderTop: "1px solid #e5e1d8", background: "#fafaf8", padding: "4px 10px 8px", fontSize: 11, color: "#374151", flexShrink: 0 }}>
+    <div style={{ borderTop: `1px solid ${colors.line}`, background: CARD_PANEL, padding: "4px 10px 8px", fontSize: 11, flexShrink: 0 }}>
       {quality.rigor.map((g) => (
         <div key={g.subgroup} style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 4 }}>
-          <span style={{ width: 56, flexShrink: 0, color: "#6b7280", fontWeight: 600 }}>{g.subgroup}</span>
+          <span style={{ width: 56, flexShrink: 0, fontWeight: 600 }}>{g.subgroup}</span>
           <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>
             {g.rows.map((r) => (
               <span key={r.key} title={tip(r)} style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>

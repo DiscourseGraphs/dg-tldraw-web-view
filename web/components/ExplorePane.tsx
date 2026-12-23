@@ -7,6 +7,7 @@ import { searchNodes } from "@/lib/graph";
 import { addNodeShape, addNodeShapes } from "@/lib/canvas";
 import { createDraftNode } from "@/lib/drafts";
 import { canvasNodeTypes } from "@/lib/nodeTypes";
+import { cardColors } from "@/lib/cardColors";
 import { useGraph } from "./GraphProvider";
 import { NodeListBar } from "./NodeListBar";
 import { useCanvasUi } from "./CanvasUiContext";
@@ -430,20 +431,20 @@ function useRowDrag(editor: Editor | null, drop: (node: GraphNode, at: { x: numb
 
 function DragGhost({ state }: { state: Ghost | null }) {
   if (!state) return null;
+  const { fill, ink } = cardColors(state.color);
   return (
     <div
-      className="pointer-events-none fixed z-[1000] w-56 rounded-lg border-2 bg-white text-xs shadow-lg"
+      className="pointer-events-none fixed z-[1000] w-56 rounded-[14px] px-2.5 py-2 text-xs font-medium shadow-lg"
       style={{
         left: state.x - 112,
         top: state.y - 18,
-        borderColor: state.color,
+        background: fill,
+        color: ink,
         opacity: state.overCanvas ? 0.95 : 0.6,
       }}
     >
-      <div className="rounded-t-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white" style={{ background: state.color }}>
-        {state.node.id}
-      </div>
-      <div className="line-clamp-3 px-2 py-1.5 leading-snug">{state.node.label}</div>
+      <TypePill label={state.node.id} color={state.color} small />
+      <div className="mt-1 line-clamp-3 leading-snug">{state.node.label}</div>
     </div>
   );
 }
