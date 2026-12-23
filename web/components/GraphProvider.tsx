@@ -24,6 +24,10 @@ interface GraphState {
 
 const GraphContext = createContext<GraphState>({ index: null, baseIndex: null, error: null, source: null });
 
+/** The list in use, for shape utils: they are classes, so they can't read React context (see CanvasUiContext). */
+let registeredIndex: GraphIndex | null = null;
+export const nodeFromShapeUtil = (id: string) => registeredIndex?.nodesById.get(id);
+
 const EMPTY = indexGraph(emptyGraph());
 const indexes = new WeakMap<GraphData, GraphIndex>();
 function indexOf(data: GraphData): GraphIndex {
@@ -73,6 +77,13 @@ export function GraphProvider({ editor, children }: { editor: Editor | null; chi
     }),
     [source, data, loadedData, error],
   );
+  const { index } = value;
+  useEffect(() => {
+    registeredIndex = index;
+    return () => {
+      if (registeredIndex === index) registeredIndex = null;
+    };
+  }, [index]);
   return <GraphContext.Provider value={value}>{children}</GraphContext.Provider>;
 }
 

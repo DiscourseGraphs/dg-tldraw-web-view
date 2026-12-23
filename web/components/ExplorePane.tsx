@@ -88,7 +88,7 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
   const picked = result.nodes.filter((n) => selected.has(n.id));
   const addPicked = () => {
     if (!index || !editor) return;
-    addNodeShapes(editor, index, picked);
+    void addNodeShapes(editor, index, picked);
     setSelected(new Set());
     anchor.current = null;
   };

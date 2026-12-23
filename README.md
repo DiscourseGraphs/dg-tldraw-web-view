@@ -30,7 +30,8 @@ JSON-LD export  ──import──▶  node store (read-only in the app): the bu
 | Path | What |
 |---|---|
 | `web/` | Next.js 16 app. `/` picks a canvas, `/c/<room>` is a canvas. tldraw 5.x. |
-| `web/components/DiscourseNodeShapeUtil.tsx`, `web/lib/cardColors.ts` | The custom shape: a solid block in its type's color showing the node's label (first alias), with Show more/Hide. EVD cards add a source strip (citekey opens the source) and a toggle for the grounding table, figure, or quote snapshot. |
+| `web/components/DiscourseNodeShapeUtil.tsx`, `web/lib/cardColors.ts` | The custom shape: a solid block in its type's color showing the node's label (first alias), with Show more/Hide. EVD cards show their key figure above the statement, and add a source strip (citekey opens the source) with toggles for the key figure and for the other grounding snapshots. |
+| `web/lib/keyFigure.ts`, `web/lib/cardSize.ts` | Key figures: which image is a node's, whether a card shows it, attaching one by drag or menu; and how big a card is made. |
 | `web/components/SidePanel.tsx` | The always-present right panel with two tabs, Explore and Node, and an "i" button (instructions placeholder). |
 | `web/components/ExplorePane.tsx` | Explore tab: search (press `/`), filter by type, task (`task/*` tags), on/not on canvas, and quality (EVDs and sources); drag rows onto the canvas or press `+`. |
 | `web/components/NodePane.tsx` | Node tab: the node's markdown, metadata, and linked nodes, with "on canvas" counts that jump to the cards. Long appraisal tables and Metadata start collapsed. |
@@ -153,6 +154,26 @@ holds up to 100 pages. The Explore tab's "on canvas" counts are for the page you
 
 The `dg-subpage` shape is new to the sync worker's schema, so **deploy the worker before the web
 app**: the worker refuses a client whose schema it does not know.
+
+## Key figures
+
+A card can show one image above its statement, as **key image** does in the Discourse Graph plugins.
+
+- **From the node list.** A node's key figure is the one it names (`keyFigure`, or schema.org
+  `image`), else its first `grounding` table or figure, else the first image in its text. A crop of
+  a quote is never one; it opens under the statement with its own button.
+- **On evidence, shown from the start.** A new evidence card opens with its key figure. Hide or show
+  it with the **Figure** / **Table** button on the card, or by right-clicking the card; other types
+  have it in the right-click menu. Cards made before key figures keep their size and stay closed
+  until someone opens them, and so do cards converted from something already on the canvas.
+- **Your own image.** Drag an image onto any card, or select both and right-click, **Use image as
+  key figure**. It replaces the node's own figure on that card (on a draft, on every copy). **Take
+  image off card** puts it back on the canvas. Point at a figure for **Enlarge**.
+
+Whether a card shows its figure is in the shape's meta (`dgKeyFigure`), with a snapshot of the
+figure's address so that exports, and rooms without the list, can draw it. There is no change to the
+shape's props, so the sync worker needs no deploy. Images from a node list load from wherever the
+list points; only images put on the canvas are stored by the worker.
 
 ## Making nodes on the canvas
 

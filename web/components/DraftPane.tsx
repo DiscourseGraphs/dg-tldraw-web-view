@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useValue, type Editor } from "tldraw";
 import type { DiscourseNodeShape } from "@dg/shared";
-import { draftShapes, updateDraft } from "@/lib/drafts";
+import { updateDraft } from "@/lib/drafts";
+import { draftShapes } from "@/lib/nodeShapes";
 import { canvasNodeTypes, STATUS_SUGGESTIONS } from "@/lib/nodeTypes";
 import type { GraphIndex } from "@/lib/graph";
 import { panelButtonClass as buttonClass, panelLabelClass, TextField, TypePill } from "./PanelBits";

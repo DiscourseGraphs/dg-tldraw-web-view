@@ -13,6 +13,7 @@ import {
   labelledType,
   listNodeFor,
 } from "@/lib/drafts";
+import { attachImage, cardFigure, detachImage, imageAndCard, setKeyFigureShown } from "@/lib/keyFigure";
 import { canvasNodeTypes } from "@/lib/nodeTypes";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
@@ -21,7 +22,8 @@ import { useCanvasUi } from "./CanvasUiContext";
  * Right-click items for discourse nodes: make a new node where you clicked, convert the selected
  * sticky, text, labelled shape or image into one, convert every labelled card ("EVD - …") at once,
  * and open a node's card in the side panel. A card that stands for a node in the room's node list
- * (its `meta.dgId`) converts to a card of that node rather than a new draft.
+ * (its `meta.dgId`) converts to a card of that node rather than a new draft. A card's key figure is
+ * shown, hidden and attached here too.
  */
 export function NodeMenuItems() {
   const editor = useEditor();
@@ -42,6 +44,8 @@ export function NodeMenuItems() {
       return {
         nothingSelected: selected.length === 0,
         card,
+        figure: card && !card.isLocked ? cardFigure(card, index?.nodesById.get(card.props.nodeId)) : null,
+        pair: imageAndCard(selected),
         convertible,
         labelled: convertible ? labelledType(editor, convertible, types) : null,
         listNode: convertible ? listNodeFor(convertible, index) : null,
@@ -79,8 +83,9 @@ export function NodeMenuItems() {
     openNode(nodeId);
   };
 
-  const { card, convertible, labelled, listNode, labelledCount, nothingSelected } = state;
-  if (!card && !convertible && !labelledCount && !nothingSelected) return null;
+  const { card, figure, pair, convertible, labelled, listNode, labelledCount, nothingSelected } = state;
+  if (!card && !pair && !convertible && !labelledCount && !nothingSelected) return null;
+  const nodeOf = (c: DiscourseNodeShape) => index?.nodesById.get(c.props.nodeId);
 
   return (
     <TldrawUiMenuGroup id="dg-nodes">
@@ -89,6 +94,26 @@ export function NodeMenuItems() {
           id="dg-open-node"
           label={isDraftNodeId(card.props.nodeId) ? "Edit node" : "Open node"}
           onSelect={() => openNode(card.props.nodeId)}
+        />
+      )}
+      {card && figure?.available && (
+        <TldrawUiMenuItem
+          id="dg-toggle-key-figure"
+          label={figure.shown ? "Hide key figure" : "Show key figure"}
+          onSelect={() => setKeyFigureShown(editor, card, nodeOf(card), !figure.shown)}
+        />
+      )}
+      {card && figure && card.props.assetId && (
+        <TldrawUiMenuItem id="dg-detach-key-figure" label="Take image off card" onSelect={() => detachImage(editor, card, nodeOf(card))} />
+      )}
+      {pair && (
+        <TldrawUiMenuItem
+          id="dg-attach-key-figure"
+          label="Use image as key figure"
+          onSelect={() => {
+            editor.markHistoryStoppingPoint("use image as key figure");
+            attachImage(editor, pair.image, pair.card, nodeOf(pair.card));
+          }}
         />
       )}
       {listNode && (
