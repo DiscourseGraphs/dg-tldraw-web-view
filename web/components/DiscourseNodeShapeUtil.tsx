@@ -10,13 +10,14 @@ import {
   useImageOrVideoAsset,
   useIsEditing,
   type Editor,
+  type TLImageShape,
   type TLResizeInfo,
+  type TLShape,
   type TLShapeId,
 } from "tldraw";
 import {
   DEFAULT_NODE_SHAPE_SIZE,
   DISCOURSE_NODE_SHAPE,
-  defaultNodeShapeSize,
   isDraftNodeId,
   type GroundingImage,
   discourseNodeShapeMigrations,
@@ -24,11 +25,12 @@ import {
   type DiscourseNodeShape,
 } from "@dg/shared";
 import { readQuality, TONE_COLOR, type Quality, type QualityRow, type Tone } from "@/lib/quality";
-import { Lightbox } from "./Lightbox";
+import { Lightbox, type LightboxImage } from "./Lightbox";
 import { sourceOf } from "@/lib/graph";
-import { useGraph } from "./GraphProvider";
+import { nodeFromShapeUtil, useGraph } from "./GraphProvider";
 import { openNodeFromShapeUtil, useCanvasUi } from "./CanvasUiContext";
 import { updateDraft } from "@/lib/drafts";
+import { attachImage, cardFigure, imageAspect, restingHeight, savedFigure, setKeyFigureShown } from "@/lib/keyFigure";
 import { CARD_PANEL, cardColors, type CardColors } from "@/lib/cardColors";
 import { TypePill } from "./PanelBits";
 
@@ -39,6 +41,42 @@ export class DiscourseNodeShapeUtil extends BaseBoxShapeUtil<DiscourseNodeShape>
   static override type = DISCOURSE_NODE_SHAPE;
   static override props = discourseNodeShapeProps;
   static override migrations = discourseNodeShapeMigrations;
+
+  constructor(editor: Editor) {
+    super(editor);
+    // Drop an image on a card to make it the card's key figure. tldraw treats any shape that has this
+    // handler as a drop target for everything, in place of a frame around it: with a plain method,
+    // dragging a sticky across a card in a frame would take the sticky out of the frame. So the
+    // handler exists only while an image is being dragged.
+    Object.defineProperty(this, "onDropShapesOver", {
+      configurable: true,
+      get: () => (this.draggedImage() ? this.dropImage : undefined),
+    });
+  }
+
+  /** The image being dragged, when one is and nothing else is moving with it. */
+  private draggedImage(): TLImageShape | null {
+    if (!this.editor.isIn("select.translating")) return null;
+    const only = this.editor.getOnlySelectedShape();
+    return only?.type === "image" && (only as TLImageShape).props.assetId ? (only as TLImageShape) : null;
+  }
+
+  private dropImage = (card: DiscourseNodeShape, shapes: TLShape[]) => {
+    const image = shapes.find((s): s is TLImageShape => s.type === "image");
+    if (image) attachImage(this.editor, image, card, nodeFromShapeUtil(card.props.nodeId));
+  };
+
+  /**
+   * Only for the drop above, with the pointer on the card. A card is never a parent: otherwise an
+   * image pasted or added over one would land inside it.
+   */
+  override canReceiveNewChildrenOfType(card: DiscourseNodeShape, type: TLShape["type"]) {
+    return (
+      type === "image" &&
+      this.draggedImage() !== null &&
+      this.editor.isPointInShape(card, this.editor.inputs.getCurrentPagePoint(), { hitInside: true })
+    );
+  }
 
   getDefaultProps(): DiscourseNodeShape["props"] {
     return {
@@ -192,7 +230,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const editor = useEditor();
   const { index } = useGraph();
   const { openNode, openNodeId } = useCanvasUi();
-  const { w, h, nodeId, expanded, showFigure, figureIndex, showQuality, assetId } = shape.props;
+  const { w, h, nodeId, expanded, figureIndex, showQuality, assetId } = shape.props;
   // A draft was made on this canvas: its title and type live in the shape, not the node store.
   const draft = isDraftNodeId(nodeId);
 
@@ -214,19 +252,43 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   // The source strip and snapshot belong to imported evidence; a draft has neither yet.
   const isEvd = !draft && (node?.type ?? shape.props.nodeType) === "EVD";
   const picture = useImageOrVideoAsset({ shapeId: shape.id, assetId, width: w });
-  const pictureAspect = picture.asset?.props.w && picture.asset.props.h ? picture.asset.props.h / picture.asset.props.w : 0.62;
   const source = useMemo(() => (index && isEvd ? sourceOf(index, nodeId) : undefined), [index, isEvd, nodeId]);
   const citekey = (node?.extras.citekey ?? source?.extras.citekey) as string | undefined;
+  // The key figure sits above the statement: an image put on the card, else the node's own.
+  const key = useMemo(() => cardFigure(shape, node), [shape, node]);
+  // The other images from the paper (a quote's crop, more tables) open in a panel under the statement.
+  // With an image put on the card as its key figure, that includes the node's own figure.
+  const keyUrl = assetId ? null : key.own?.src;
   const figures = useMemo(
-    () => [...(node?.grounding ?? [])].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]),
-    [node],
+    () =>
+      (node?.grounding ?? [])
+        .filter((g) => g.url !== keyUrl)
+        .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]),
+    [node, keyUrl],
   );
-  const figure = showFigure && figures.length ? figures[figureIndex % figures.length] : null;
+  const figure = key.panelOpen && figures.length ? figures[figureIndex % figures.length] : null;
   const quality = useMemo(() => (isEvd ? readQuality(node) : null), [isEvd, node]);
   const autoHeight = expanded || Boolean(figure) || showQuality;
   const compact = !autoHeight && h < 80;
   /** Only the top row fits, so it takes the whole card and carries the text. */
   const oneLine = compact && !editing;
+  const keyShown = key.shown && !compact;
+  const own = keyShown && !assetId ? key.own : null;
+  const [loaded, setLoaded] = useState<{ src: string; aspect: number | null } | null>(null);
+  const ownSrc = own?.src;
+  useEffect(() => {
+    if (!ownSrc) return;
+    let live = true;
+    void imageAspect(ownSrc).then((aspect) => live && setLoaded({ src: ownSrc, aspect }));
+    return () => {
+      live = false;
+    };
+  }, [ownSrc]);
+  const ownAspect = loaded && loaded.src === ownSrc ? loaded.aspect : undefined;
+  const assetSize = picture.asset?.props;
+  const keyAspect = (assetId ? (assetSize?.w && assetSize.h ? assetSize.h / assetSize.w : null) : (ownAspect ?? key.aspect)) ?? 0.62;
+  const keySrc = assetId ? picture.url : ownSrc;
+  const keyKind = assetId ? "figure" : (key.own?.kind ?? "figure");
 
   // Auto-height: while expanded or showing a figure, the card follows its content. The client that
   // made the change fits exactly; others only grow the card, so clients with slightly different
@@ -235,7 +297,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const fitHere = useRef(false);
   const [overflowing, setOverflowing] = useState(false);
-  const [zoomed, setZoomed] = useState<GroundingImage | null>(null);
+  const [zoomed, setZoomed] = useState<LightboxImage | null>(null);
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
@@ -259,20 +321,28 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
     ro.observe(el);
     if (bodyRef.current) ro.observe(bodyRef.current);
     return () => ro.disconnect();
-  }, [autoHeight, editor, shape.id, text, body, w, figure?.url, showQuality, picture.url]);
+  }, [autoHeight, editor, shape.id, text, body, w, figure?.url, showQuality, keySrc, keyAspect]);
 
-  const update = (props: Partial<DiscourseNodeShape["props"]>) => {
+  const update = (props: Partial<DiscourseNodeShape["props"]>, meta?: DiscourseNodeShape["meta"]) => {
     fitHere.current = true;
-    editor.updateShape<DiscourseNodeShape>({ id: shape.id, type: DISCOURSE_NODE_SHAPE, props });
+    editor.updateShape<DiscourseNodeShape>({ id: shape.id, type: DISCOURSE_NODE_SHAPE, props, ...(meta ? { meta } : {}) });
   };
-  const collapsedH = () => defaultNodeShapeSize(shape.props.nodeType).h;
+  const collapsedH = () => restingHeight(editor, shape, node, key.shown);
   // Closing the last auto-height panel snaps the card back to its collapsed height.
   const toggleExpanded = () =>
-    update(expanded ? { expanded: false, ...(showFigure || showQuality ? {} : { h: collapsedH() }) } : { expanded: true });
+    update(expanded ? { expanded: false, ...(key.panelOpen || showQuality ? {} : { h: collapsedH() }) } : { expanded: true });
   const toggleFigure = () =>
-    update(showFigure ? { showFigure: false, ...(expanded || showQuality ? {} : { h: collapsedH() }) } : { showFigure: true });
+    update(
+      key.panelOpen ? { showFigure: false, ...(expanded || showQuality ? {} : { h: collapsedH() }) } : { showFigure: true },
+      // Record the key figure as it is now, so that `showFigure` means only this panel from here on.
+      key.available ? savedFigure(key.shown, key.own, key.aspect) : undefined,
+    );
   const toggleQuality = () =>
-    update(showQuality ? { showQuality: false, ...(expanded || showFigure ? {} : { h: collapsedH() }) } : { showQuality: true });
+    update(showQuality ? { showQuality: false, ...(expanded || key.panelOpen ? {} : { h: collapsedH() }) } : { showQuality: true });
+  const toggleKeyFigure = () => {
+    fitHere.current = true;
+    setKeyFigureShown(editor, shape, node, !key.shown);
+  };
 
   const stop = {
     onPointerDown: stopEventPropagation,
@@ -355,10 +425,12 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
           </button>
         </div>
 
-        {assetId && !compact && (
+        {keyShown && (
           <div
+            className="dg-figure"
             style={{
-              ...(autoHeight ? { height: Math.round((w - 4) * pictureAspect) } : { flex: "1 1 0", minHeight: 40 }),
+              ...(autoHeight ? { height: Math.round((w - 4) * keyAspect), flexShrink: 0 } : { flex: "1 1 0", minHeight: 40 }),
+              position: "relative",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -369,16 +441,28 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
               overflow: "hidden",
             }}
           >
-            {picture.url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- a canvas asset, sized by the card
-              <img
-                src={picture.url}
-                alt={text}
-                draggable={false}
-                style={{ display: "block", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", pointerEvents: "none" }}
-              />
+            {keySrc && !(own && ownAspect === null) ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a canvas asset or an image from the source site, sized by the card */}
+                <img
+                  src={keySrc}
+                  alt={own ? (own.caption ?? own.label) : text}
+                  draggable={false}
+                  style={{ display: "block", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", pointerEvents: "none" }}
+                />
+                <button
+                  type="button"
+                  className="dg-figure-zoom"
+                  {...stop}
+                  onClick={() => setZoomed({ url: keySrc, label: own?.label ?? (text || "Key figure"), caption: own?.caption })}
+                  title={own ? `${own.label}: enlarge` : "Enlarge"}
+                  style={{ ...btnStyle(ink), position: "absolute", top: 4, right: 4, background: "rgba(255,255,255,0.92)" }}
+                >
+                  Enlarge
+                </button>
+              </>
             ) : (
-              <span style={{ fontSize: 11 }}>Loading image…</span>
+              <span style={{ fontSize: 11 }}>{own && ownAspect === null ? "The figure didn’t load" : "Loading image…"}</span>
             )}
           </div>
         )}
@@ -387,8 +471,8 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
           <div
             ref={bodyRef}
             style={{
-              flex: autoHeight ? "none" : assetId ? "0 0 auto" : "1 1 0",
-              ...(assetId && !autoHeight ? { maxHeight: `calc(${fontSize * 1.35 * 3}px + 14px)` } : {}),
+              // Under a figure the text takes the room it needs first, and the figure the rest.
+              flex: autoHeight ? "none" : keyShown ? "0 1 auto" : "1 1 0",
               minHeight: 0,
               overflow: "hidden",
               padding: "6px 10px",
@@ -469,16 +553,23 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             ) : (
               <span style={{ flex: 1, opacity: 0.6 }}>unknown</span>
             )}
-            <button
-              type="button"
-              {...stop}
-              onClick={figures.length ? toggleFigure : undefined}
-              aria-disabled={!figures.length}
-              title={figures.length ? (showFigure ? "Hide the snapshot" : "Show the grounding snapshot from the paper") : "No snapshot available"}
-              style={{ ...btnStyle(ink), ...(figures.length ? {} : { opacity: 0.4, cursor: "not-allowed" }) }}
-            >
-              {showFigure && figures.length ? "▾" : "▸"} {figures.length ? KIND_LABEL[figures[0].kind] : "Snapshot"}
-            </button>
+            {key.available && (
+              <button type="button" {...stop} onClick={toggleKeyFigure} title={key.shown ? "Hide the key figure" : "Show the key figure above the text"} style={btnStyle(ink)}>
+                {key.shown ? "▾" : "▸"} {KIND_LABEL[keyKind]}
+              </button>
+            )}
+            {(figures.length > 0 || !key.available) && (
+              <button
+                type="button"
+                {...stop}
+                onClick={figures.length ? toggleFigure : undefined}
+                aria-disabled={!figures.length}
+                title={figures.length ? (figure ? "Hide the snapshot" : "Show the grounding snapshot from the paper") : "No snapshot available"}
+                style={{ ...btnStyle(ink), ...(figures.length ? {} : { opacity: 0.4, cursor: "not-allowed" }) }}
+              >
+                {figure ? "▾" : "▸"} {figures.length ? KIND_LABEL[figures[0].kind] : "Snapshot"}
+              </button>
+            )}
           </div>
         )}
 

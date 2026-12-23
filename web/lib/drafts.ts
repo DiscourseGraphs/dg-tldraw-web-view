@@ -12,12 +12,14 @@ import {
 import {
   DISCOURSE_NODE_SHAPE,
   DRAFT_NODE_PREFIX,
-  defaultNodeShapeSize,
   type DiscourseNodeShape,
   type GraphNode,
   type GraphNodeType,
 } from "@dg/shared";
 import type { GraphIndex } from "./graph";
+import { FIGURE_CARD_W, figureCardHeight, textCardSize } from "./cardSize";
+import { cardFigure, restingHeight } from "./keyFigure";
+import { draftShapes } from "./nodeShapes";
 import { labelCodes, readCheckbox, readLabel, statusForLabel, typeForCode } from "./nodeTypes";
 
 /*
@@ -42,40 +44,6 @@ function userName(editor: Editor) {
 /** Who made a draft and when. Kept in the shape's meta, so a later export can credit them. */
 function provenance(editor: Editor, extra: Record<string, unknown> = {}) {
   return { dgDraft: { createdBy: userName(editor), createdAt: new Date().toISOString(), ...extra } };
-}
-
-const CARD_HEADER_H = 28;
-const LINE_H = 19;
-const CONTENT_LINE_H = 16;
-
-/** Lines `text` takes on a card `w` wide, at `perChar` px a character, counting its own line breaks. */
-function textLines(text: string, w: number, perChar: number, cap: number) {
-  if (!text) return 0;
-  let lines = 0;
-  for (const para of text.split("\n")) lines += Math.max(1, Math.ceil((para.length * perChar) / (w - 22)));
-  return Math.min(cap, lines);
-}
-
-/**
- * A text card big enough for its title (to eight lines) and the first lines of its free text; what
- * doesn't fit gets "Show more". `width` keeps the width of the shape a card replaces (240 to 480),
- * so a converted board keeps its layout; the card is never taller than its text needs, so it can't
- * run into what was below.
- */
-function textCardSize(nodeType: string, title: string, content = "", width?: number) {
-  const base = defaultNodeShapeSize(nodeType);
-  const w = width ? Math.min(480, Math.max(240, width)) : base.w;
-  const lines = Math.max(1, textLines(title, w, 7.4, 8));
-  const bodyH = content ? 6 + textLines(content, w, 6.6, 6) * CONTENT_LINE_H : 0;
-  return { w, h: Math.max(width ? 80 : base.h, CARD_HEADER_H + 22 + lines * LINE_H + bodyH) };
-}
-
-/** A card with an image above a short title. */
-function imageCardSize(aspect: number, title: string) {
-  const w = 320;
-  const imageH = Math.round(Math.min(340, Math.max(60, (w - 4) * aspect)));
-  const lines = title ? Math.min(3, Math.ceil((title.length * 7.4) / (w - 22))) : 1;
-  return { w, h: CARD_HEADER_H + imageH + 18 + lines * LINE_H };
 }
 
 /* ------------------------------------------------------------------------------------------- */
@@ -234,7 +202,7 @@ function replaceWithNode(editor: Editor, shape: TLShape, r: Replacement): { shap
     assetId = image.props.assetId;
     const asset = assetId ? editor.getAsset<TLImageAsset>(assetId) : undefined;
     const aspect = asset?.props.w && asset.props.h ? asset.props.h / asset.props.w : image.props.h / Math.max(1, image.props.w);
-    size = imageCardSize(aspect, title);
+    size = { w: FIGURE_CARD_W, h: figureCardHeight({ w: FIGURE_CARD_W, title, aspect, attached: true }) };
   } else {
     size = textCardSize(r.type.id, title, content, editor.getShapeGeometry(shape).bounds.w);
     if (r.node?.type === "EVD") size.h += SOURCE_STRIP_H;
@@ -353,18 +321,6 @@ export function convertLabelled(editor: Editor, shapes: TLShape[], types: GraphN
 /* Editing drafts                                                                               */
 /* ------------------------------------------------------------------------------------------- */
 
-/** Every card showing draft `nodeId`, on any page (copies of a card share its node id). */
-export function draftShapes(editor: Editor, nodeId: string): DiscourseNodeShape[] {
-  const out: DiscourseNodeShape[] = [];
-  for (const page of editor.getPages()) {
-    for (const id of editor.getPageShapeIds(page.id)) {
-      const s = editor.getShape(id);
-      if (s?.type === DISCOURSE_NODE_SHAPE && (s as DiscourseNodeShape).props.nodeId === nodeId) out.push(s as DiscourseNodeShape);
-    }
-  }
-  return out;
-}
-
 const CHANGE_NAME = (c: DraftChange) =>
   c.type ? "change node type" : c.status !== undefined ? "change node status" : c.content !== undefined ? "edit node text" : "rename node";
 
@@ -387,10 +343,9 @@ export function updateDraft(editor: Editor, nodeId: string, change: DraftChange)
       if (change.title !== undefined) props.title = change.title;
       if (change.content !== undefined) props.content = change.content;
       if (change.title !== undefined || change.content !== undefined) {
-        // A text card grows to fit longer text; it never shrinks what someone sized.
-        const title = change.title ?? s.props.title;
-        const content = change.content ?? s.props.content;
-        if (!s.props.assetId && !s.props.expanded) props.h = Math.max(s.props.h, textCardSize(s.props.nodeType, title, content, s.props.w).h);
+        // A card grows to fit longer text; it never shrinks what someone sized.
+        const next = { ...s, props: { ...s.props, ...props } };
+        if (!s.props.expanded) props.h = Math.max(s.props.h, restingHeight(editor, next, undefined, cardFigure(s, undefined).shown));
       }
       editor.updateShape<DiscourseNodeShape>({ id: s.id, type: DISCOURSE_NODE_SHAPE, props });
     }

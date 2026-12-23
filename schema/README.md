@@ -47,6 +47,9 @@ the relation palette all come from the file, nothing is hard-coded to Question/C
 - **Optional node keys** used by the canvas: `label` (display text on cards and lists; default:
   the first of `aliases`, else `title`), `aliases` (list of strings), and `grounding` (list of
   `{ kind: "quote"|"table"|"figure", label, caption, url }` screenshots shown on EVD cards).
+  `keyFigure` (or schema.org `image`) names the image a card shows above the statement: a URL, or an
+  object with `url` (or `src`, `contentUrl`) and optional `label` and `caption`. Without it the card
+  uses the first `grounding` table or figure, else the first image in `content` that isn't a quote.
   Tags of the form `task/<slug>` become the Explore tab's task filter; a node's `taskType`
   extra names the task.
 - **Relation instances**: `predicate`, `source`, `destination` are node or relation ids.
